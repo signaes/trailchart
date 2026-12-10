@@ -45,6 +45,19 @@ expect_exit() {
     fi
 }
 
+# Assert a pattern in a command's output. Capture first, then match: piping into
+# `grep -q` closes the pipe on the first hit, the producer dies of SIGPIPE, and
+# `set -o pipefail` turns a passing check into a failure.
+expect_contains() {
+    local pattern=$1; shift
+    local out
+    out=$("$@")
+    if ! printf '%s' "$out" | grep -Eq "$pattern"; then
+        echo "expected /$pattern/ in the output of '$*'; got: $out"
+        exit 1
+    fi
+}
+
 export TT_TOKEN=$agent
 expect_exit 0 "$bin/tt" add e2e-card --title "end to end"
 expect_exit 0 "$bin/tt" claim e2e-card --as hermes
@@ -61,16 +74,16 @@ expect_exit 7 "$bin/tt" token add opencode
 
 export TT_TOKEN=$human
 expect_exit 0 "$bin/tt" verify e2e-card
-"$bin/tt" status --json | grep -q '"done"' || { echo "board did not show the card as done"; exit 1; }
-"$bin/tt" events --json | grep -q '"verified"' || { echo "event log is missing the verification"; exit 1; }
+expect_contains '"state": "done"' "$bin/tt" status --json
+expect_contains '"verified"' "$bin/tt" events --json
 
 # A human closes work they did themselves: completion and acceptance, one step.
 expect_exit 0 "$bin/tt" add human-card --title "done by hand"
 expect_exit 7 env TT_TOKEN="$agent" "$bin/tt" human-done human-card --reason "an agent tried"
 expect_exit 0 "$bin/tt" human-done human-card --reason "wrote the migration myself"
-"$bin/tt" show human-card --json | grep -q '"state": "done"' || { echo "human-done did not close the card"; exit 1; }
-"$bin/tt" show human-card --json | grep -q '"verified_at": [0-9]' || { echo "human-done did not record the acceptance"; exit 1; }
-"$bin/tt" show human-card --json | grep -q '"owner": null' || { echo "human-done left an owner"; exit 1; }
+expect_contains '"state": "done"' "$bin/tt" show human-card --json
+expect_contains '"verified_at": [0-9]' "$bin/tt" show human-card --json
+expect_contains '"owner": null' "$bin/tt" show human-card --json
 
 # A stale version must surface as exit 2 even through the API.
 export TT_TOKEN=$agent
@@ -92,8 +105,8 @@ got=$?
 set -e
 [[ $got -eq 0 ]] || { echo "expected exit 0 from 'settle', got $got"; exit 1; }
 [[ $settled == *lease-card* ]] || { echo "settle did not report lease-card: $settled"; exit 1; }
-"$bin/tt" show lease-card --json | grep -q '"state": "idle"' || { echo "settle did not return lease-card to the pool"; exit 1; }
-"$bin/tt" show lease-card --json | grep -q '"owner": null' || { echo "settle left an owner on lease-card"; exit 1; }
+expect_contains '"state": "idle"' "$bin/tt" show lease-card --json
+expect_contains '"owner": null' "$bin/tt" show lease-card --json
 # A second run has nothing left to do, and says so instead of staying silent.
 [[ $("$bin/tt" settle) == "nothing to reclaim" ]] || { echo "settle with no lapsed leases should say 'nothing to reclaim'"; exit 1; }
 

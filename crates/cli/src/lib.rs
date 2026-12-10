@@ -24,6 +24,17 @@ use trailchart_store::{Scope, Store};
 
 /// Parse arguments and run.
 pub fn run() -> ExitCode {
+    // Rust makes SIGPIPE ignored and turns a closed stdout into a panic, so
+    // `tt status | head -3` looks like a crash. Restore the default disposition,
+    // which is what every other command-line tool does.
+    //
+    // SAFETY: resetting a signal to its default is async-signal-safe and happens
+    // before this process starts any thread.
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
+
     // clap exits 2 on a usage error, which would collide with the exit code we
     // reserve for version conflicts. Usage is 1; --help/--version still exit 0.
     let cli = match Cli::try_parse() {
