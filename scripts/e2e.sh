@@ -55,7 +55,9 @@ expect_contains() {
     local pattern=$1; shift
     local out
     out=$("$@")
-    if ! printf '%s' "$out" | grep -Eq "$pattern"; then
+    # `--` so a pattern that starts with a dash (`- -> idle`) is a pattern, not
+    # an option to grep.
+    if ! printf '%s' "$out" | grep -Eq -- "$pattern"; then
         echo "expected /$pattern/ in the output of '$*'; got: $out"
         exit 1
     fi
@@ -216,6 +218,9 @@ expect_contains 'blocked_reason.*which host' "$bin/tt" show e2e-0003 --json
 printf '+++\nid = "e2e-0003"\ntitle = "written in the editor"\nstate = "done"\ncreated = "2026-12-10T11:00:00Z"\n+++\n\nprose\n' >"$work/repo/trailchart/e2e/cards/e2e-0003.md"
 expect_exit 4 "$bin/tt" --project e2e push --as hermes --dir "$work/repo"
 
+# The log starts at the beginning: creation is the first row.
+expect_contains 'created' "$bin/tt" log e2e-0001
+expect_contains '- -> idle' "$bin/tt" log e2e-0001
 # The whole history of a card: when, who, and how long it stayed.
 expect_contains 'in_progress -> done' "$bin/tt" log e2e-0002
 expect_contains '20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]' "$bin/tt" log e2e-0002

@@ -275,6 +275,10 @@ impl Command {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EventKind {
+    /// The card came into being. The board keeps `created_at` on the card but
+    /// records no row for the act, so this one is synthesized at read time: the
+    /// log should start at the beginning, not at the first transition.
+    Created,
     /// An agent took the card.
     Claimed,
     /// The owner pushed its lease out.
@@ -301,7 +305,8 @@ pub enum EventKind {
 
 impl EventKind {
     /// Every event kind, in lifecycle order.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
+        Self::Created,
         Self::Claimed,
         Self::Renewed,
         Self::Released,
@@ -323,6 +328,7 @@ impl EventKind {
     /// The stable value used on the wire and in the database.
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::Created => "created",
             Self::Claimed => "claimed",
             Self::Renewed => "renewed",
             Self::Released => "released",

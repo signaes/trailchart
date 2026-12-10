@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use trailchart_state::CardEvent;
+use trailchart_state::{CardEvent, EventKind};
 use trailchart_store::{Board, CardView, Outcome, Project, TokenRow};
 
 use crate::util;
@@ -138,7 +138,12 @@ pub fn history(events: &[CardEvent], now: i64) -> String {
             trailchart_protocol::format_stamp(event.at),
             util::age(event.at, now),
             event.kind.as_str(),
-            format!("{} -> {}", event.from.as_str(), event.to.as_str()),
+            // Nothing precedes creation, so there is no state to leave.
+            if event.kind == EventKind::Created {
+                "- -> idle".to_owned()
+            } else {
+                format!("{} -> {}", event.from.as_str(), event.to.as_str())
+            },
             event.actor,
             stayed
         );
@@ -300,6 +305,39 @@ mod tests {
         assert!(lines[0].contains("1h  (shipped)"), "{}", lines[0]);
         // The oldest transition has nothing to measure against.
         assert!(lines[1].trim_end().ends_with('-'), "{}", lines[1]);
+    }
+
+    #[test]
+    fn creation_opens_the_story_without_a_state_before_it() {
+        let now = 1_700_000_000;
+        let events = vec![
+            event(
+                now - 3_600,
+                EventKind::Claimed,
+                CardState::Idle,
+                CardState::InProgress,
+                None,
+            ),
+            CardEvent {
+                kind: EventKind::Created,
+                at: now - 7_300,
+                version: 0,
+                ..event(
+                    now - 7_300,
+                    EventKind::Created,
+                    CardState::Idle,
+                    CardState::Idle,
+                    None,
+                )
+            },
+        ];
+        let lines: Vec<String> = history(&events, now).lines().map(str::to_owned).collect();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[1].contains("created"), "{}", lines[1]);
+        // Nothing precedes creation, so there is no state to leave…
+        assert!(lines[1].contains("- -> idle"), "{}", lines[1]);
+        // …and the first real transition is measured from the beginning.
+        assert!(lines[0].contains("1h01m"), "{}", lines[0]);
     }
 
     #[test]

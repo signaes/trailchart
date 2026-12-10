@@ -21,7 +21,9 @@ use args::{BlockReason, Cli, Cmd, ProjectCmd, ScopeChoice, TokenCmd};
 use backend::{Backend, Local, Remote};
 use error::CliError;
 use trailchart_protocol::CardView;
-use trailchart_state::{Actor, BlockedOn, CardId, CardState, Command, Decision, Intent, reconcile};
+use trailchart_state::{
+    Actor, BlockedOn, CardEvent, CardId, CardState, Command, Decision, EventKind, Intent, reconcile,
+};
 use trailchart_store::{Scope, Store};
 
 /// Turn a card as the board knows it into a card file.
@@ -94,6 +96,28 @@ fn projects_to_touch(repo: &repo::Repo, explicit: Option<&str>) -> Result<Vec<St
         Some(slug) => Ok(vec![slug.to_owned()]),
         None => Ok(repo.projects()?),
     }
+}
+
+/// Prepend the creation, which the board stores on the card rather than as an
+/// event: a log that starts at the first transition starts mid-sentence.
+fn with_created(view: &CardView, mut events: Vec<CardEvent>) -> Vec<CardEvent> {
+    if events.iter().any(|event| event.kind == EventKind::Created) {
+        return events;
+    }
+    let created = CardEvent {
+        card: CardId::parse(&view.id)
+            .map_err(|_| ())
+            .expect("a card on the board has a valid id"),
+        kind: EventKind::Created,
+        actor: "-".to_owned(),
+        at: view.created_at,
+        from: CardState::Idle,
+        to: CardState::Idle,
+        reason: None,
+        version: 0,
+    };
+    events.push(created);
+    events
 }
 
 /// The three facts reconciliation needs, read off a wire view.
@@ -605,6 +629,9 @@ fn execute(cli: Cli) -> Result<(), CliError> {
             // output can say so instead of quietly showing the last ten forever.
             let mut history = backend.events(Some(&id), None, None, events.saturating_add(1))?;
             let truncated = history.len() > events as usize;
+            history = with_created(&card, history);
+            // The limit counts transitions; creation is only shown when the whole
+            // story fits, because `show` is the recent end of the log.
             history.truncate(events as usize);
             if json {
                 println!(
@@ -652,11 +679,11 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         }
 
         Cmd::Log { id } => {
-            backend
+            let card = backend
                 .get(&id)?
                 .ok_or_else(|| CliError::NotFound(format!("no card '{id}'")))?;
             // Zero is "every row": a log that ends without saying so is a lie.
-            let events = backend.events(Some(&id), None, None, 0)?;
+            let events = with_created(&card, backend.events(Some(&id), None, None, 0)?);
             if json {
                 println!(
                     "{}",
