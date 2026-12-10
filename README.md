@@ -92,6 +92,26 @@ user error.
 Humans do not hold cards. If you want the work done by yourself, give it to an
 agent identity — the board coordinates work, and the human is the referee.
 
+One card's life, and the single point where the human enters:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant A as agent:hermes
+    participant B as board
+    participant H as human
+
+    A->>B: claim demo-0007 --lease 3600
+    B-->>A: in_progress &middot; v2 &middot; owner hermes
+    A->>B: renew demo-0007 --lease 3600
+    B-->>A: in_progress &middot; v3 &middot; attempts unchanged
+    A->>B: done demo-0007 --reason "tests green"
+    B-->>A: done &middot; v4 &mdash; finished, not accepted
+    H->>B: verify demo-0007
+    B-->>H: done &middot; v5 &middot; acceptance recorded
+    Note over A,B: if the agent dies instead, the lease<br/>lapses and settle returns the card to idle
+```
+
 ## Install
 
 ```sh
@@ -120,7 +140,22 @@ repository can namespace its cards by prefixing them with the project slug.
 ## Card files
 
 A card can live in a repository as a file: TOML front matter for the facts,
-markdown for the prose. `CardDoc` renders it canonically, so a write that changes
+markdown for the prose. The file and the board answer different questions, and
+nothing crosses in the direction it does not belong:
+
+```mermaid
+flowchart LR
+    repo["<code>trailchart/demo/</code><br/>board.toml + cards/0001.md<br/><b>intent</b> &mdash; what this repository needs"]
+    board[("the board<br/><b>truth</b> &mdash; owner, lease,<br/>attempts, acceptance, the log")]
+
+    repo -- "export &middot; new" --> board
+    repo -- "import &mdash; cards the board has never seen" --> board
+    repo -- "push &mdash; at most one legal command per card" --> board
+    board -- "pull &mdash; state, owner, attempts, acceptance" --> repo
+```
+
+Nothing goes the other way: no lease, no token and no event log ever enters git,
+because git has neither a clock nor an identity to enforce them. `CardDoc` renders it canonically, so a write that changes
 nothing produces no diff, and the layout is fixed by the struct:
 
 ```text
@@ -179,6 +214,21 @@ that live elsewhere.
 | `trailchart-store` | SQLite: cards, events, tokens | `state`, `protocol` |
 | `trailchart-cli` | `tt`, the agent's interface | `state`, `protocol`, `store` |
 | `trailchart-server` | `trailchartd`, the HTTP API | `state`, `protocol`, `store` |
+
+```mermaid
+flowchart TD
+    cli["trailchart-cli<br/><code>tt</code>"]
+    server["trailchart-server<br/><code>trailchartd</code>"]
+    store["trailchart-store<br/>SQLite &middot; cards &middot; events &middot; tokens"]
+    protocol["trailchart-protocol<br/>one wire, one card format"]
+    state["trailchart-state<br/>four states, transitions, invariants"]
+
+    cli --> protocol
+    server --> protocol
+    store --> protocol
+    protocol --> state
+    cli -. "HTTP, not a crate import" .-> server
+```
 
 `scripts/check-boundary.sh` enforces that table and runs in `just check` and in
 CI, so a dependency crossing a line fails the build instead of being noticed in
