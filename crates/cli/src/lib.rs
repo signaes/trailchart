@@ -8,6 +8,7 @@ mod args;
 mod backend;
 mod error;
 mod render;
+pub mod repo;
 mod util;
 
 use std::process::ExitCode;
@@ -19,8 +20,51 @@ use serde_json::json;
 use args::{BlockReason, Cli, Cmd, ProjectCmd, ScopeChoice, TokenCmd};
 use backend::{Backend, Local, Remote};
 use error::CliError;
+use trailchart_protocol::CardView;
 use trailchart_state::{Actor, BlockedOn, CardId, CardState, Command};
 use trailchart_store::{Scope, Store};
+
+/// Turn a card as the board knows it into a card file.
+///
+/// File-backed projects name their cards `<slug>-<number>`, so the number is
+/// visible in the path and the project is visible in the id. A card that does
+/// not follow the rule cannot be filed without inventing an identity, so it is
+/// refused with the fix rather than renamed behind the user's back.
+fn card_doc(view: &CardView, slug: &str) -> Result<trailchart_protocol::CardDoc, CliError> {
+    use trailchart_state::CardState;
+    let prefix = format!("{slug}-");
+    let numbered = view
+        .id
+        .strip_prefix(&prefix)
+        .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()));
+    if !numbered {
+        return Err(CliError::Rejected(format!(
+            "card '{}' is not named '{prefix}0001'; file-backed cards are numbered per project",
+            view.id
+        )));
+    }
+    let state = CardState::parse(&view.state).ok_or_else(|| {
+        CliError::Rejected(format!(
+            "card '{}' has unknown state '{}'",
+            view.id, view.state
+        ))
+    })?;
+    Ok(trailchart_protocol::CardDoc {
+        meta: trailchart_protocol::CardMeta {
+            id: view.id.clone(),
+            title: view.title.clone(),
+            state,
+            owner: view.owner.clone(),
+            attempts: view.attempts,
+            blocked_on: view.blocked_on.clone(),
+            blocked_reason: view.blocked_reason.clone(),
+            depends_on: view.depends_on.iter().cloned().collect(),
+            verified_at: view.verified_at.map(trailchart_protocol::format_stamp),
+            created: trailchart_protocol::format_stamp(view.created_at),
+        },
+        body: view.body.clone().unwrap_or_default(),
+    })
+}
 
 /// Parse arguments and run.
 pub fn run() -> ExitCode {
@@ -102,6 +146,68 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                 emit(json, &list, || render::projects(&list))?;
             }
         },
+
+        Cmd::Check { dir } => {
+            let repo = repo::locate(dir.as_deref())?;
+            if !repo.exists() {
+                return Err(CliError::Invalid(format!(
+                    "no trailchart/ directory at {}",
+                    repo.root().display()
+                )));
+            }
+            let mut checked = 0;
+            let mut problems = Vec::new();
+            for slug in repo.projects()? {
+                let project = repo.load(&slug)?;
+                checked += project.cards.len();
+                problems.extend(project.check().into_iter().map(|p| format!("{slug}/{p}")));
+            }
+            if json {
+                println!(
+                    "{}",
+                    json!({
+                        "root": repo.root().display().to_string(),
+                        "cards": checked,
+                        "problems": problems,
+                    })
+                );
+            } else if problems.is_empty() {
+                println!("ok: {checked} cards in {}", repo.root().display());
+            }
+            if !problems.is_empty() {
+                return Err(CliError::Rejected(problems.join("\n")));
+            }
+        }
+
+        Cmd::Export { dir } => {
+            let slug = backend
+                .project()
+                .map(str::to_owned)
+                .ok_or_else(|| CliError::Invalid("export needs --project <slug>".to_owned()))?;
+            let views = backend.all()?;
+            let repo = repo::locate(dir.as_deref())?;
+            let project = match repo.load(&slug) {
+                Ok(project) => project,
+                Err(repo::RepoError::NoProject(_)) => repo.create(&slug, None)?,
+                Err(err) => return Err(err.into()),
+            };
+            for view in &views {
+                let card = card_doc(view, &slug)?;
+                project.write_card(&card)?;
+            }
+            if json {
+                println!(
+                    "{}",
+                    json!({ "project": slug.clone(), "cards": views.len(), "dir": project.dir.display().to_string() })
+                );
+            } else {
+                println!(
+                    "exported {} cards to {}",
+                    views.len(),
+                    project.dir.display()
+                );
+            }
+        }
 
         Cmd::Add { id, title, body } => {
             let title = title.unwrap_or_else(|| id.clone());

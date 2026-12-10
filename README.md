@@ -138,6 +138,31 @@ The remote backend prints the message twice.
 refuses a file whose id does not match its project directory, whose blocked state
 has no reason, or whose acceptance predates completion.
 
+A repository holds as many projects as it needs, one directory each:
+
+```text
+trailchart/
+  demo/
+    board.toml          # slug = "demo", title
+    cards/
+      demo-0001.md
+  agent-configs/
+    board.toml
+    cards/
+      agent-configs-0001.md
+```
+
+```sh
+tt --project demo export --dir .   # write the project's cards from the board
+tt check --dir .                   # every manifest and card, exit 4 if anything is wrong
+```
+
+The directory name and the manifest's `slug` must agree, card ids are
+`<slug>-<number>`, and a card never moves project: its id is its path. A project
+directory owns only the cards in it — it is a subset of the project, never a
+mirror, so `export` writes what it was given and `check` says nothing about cards
+that live elsewhere.
+
 ## Crates
 
 | Crate | Owns | May depend on |

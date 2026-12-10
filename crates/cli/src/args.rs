@@ -79,6 +79,20 @@ pub enum Cmd {
         cmd: ProjectCmd,
     },
 
+    /// Validate the board files in this repository: `trailchart/<project>/`.
+    Check {
+        /// The trailchart/ directory (default: search upwards from here).
+        #[arg(long, value_name = "PATH")]
+        dir: Option<PathBuf>,
+    },
+
+    /// Write this project's cards into `trailchart/<project>/cards/`.
+    Export {
+        /// The trailchart/ directory (default: search upwards from here).
+        #[arg(long, value_name = "PATH")]
+        dir: Option<PathBuf>,
+    },
+
     /// Create a card in `idle`.
     Add {
         /// Card id, e.g. `demo-rounding`.

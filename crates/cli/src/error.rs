@@ -46,6 +46,23 @@ impl CliError {
     }
 }
 
+impl From<crate::repo::RepoError> for CliError {
+    fn from(err: crate::repo::RepoError) -> Self {
+        use crate::repo::RepoError;
+        match err {
+            RepoError::NoProject(slug) => {
+                Self::NotFound(format!("no project '{slug}' in this repository"))
+            }
+            // A missing board directory is a usage mistake; a file that cannot
+            // be read is a data problem (rejected); a file that cannot be
+            // touched at all is the machine, not the board.
+            RepoError::NotARepo(why) => Self::Invalid(why),
+            RepoError::Doc(why) => Self::Rejected(why),
+            RepoError::Io(why) => Self::Db(why),
+        }
+    }
+}
+
 impl fmt::Display for CliError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

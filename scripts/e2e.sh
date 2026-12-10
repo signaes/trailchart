@@ -136,4 +136,25 @@ set -e
     echo "the 404 message wraps itself again: $missing"; exit 1;
 }
 
+# The board can live in a repository: export a numbered project, then check it.
+expect_exit 0 env TT_TOKEN="$human" "$bin/tt" project new e2e
+expect_exit 0 env TT_TOKEN="$human" "$bin/tt" --project e2e add e2e-0001 --title "first card"
+expect_exit 0 "$bin/tt" --project e2e export --dir "$work/repo"
+[[ -f "$work/repo/trailchart/e2e/board.toml" ]] || { echo "export wrote no board.toml"; exit 1; }
+[[ -f "$work/repo/trailchart/e2e/cards/e2e-0001.md" ]] || { echo "export wrote no card file"; exit 1; }
+expect_contains 'slug = "e2e"' cat "$work/repo/trailchart/e2e/board.toml"
+expect_exit 0 "$bin/tt" check --dir "$work/repo"
+# A card file that cannot be read is a rejection, not a crash.
+printf 'not a card\n' >"$work/repo/trailchart/e2e/cards/broken.md"
+expect_exit 4 "$bin/tt" check --dir "$work/repo"
+rm "$work/repo/trailchart/e2e/cards/broken.md"
+# A card that holds an id from another project is a problem, not a warning.
+cp "$work/repo/trailchart/e2e/cards/e2e-0001.md" "$work/repo/trailchart/e2e/cards/e2e-0002.md"
+expect_exit 4 "$bin/tt" check --dir "$work/repo"
+rm "$work/repo/trailchart/e2e/cards/e2e-0002.md"
+# Cards with legacy ids cannot be filed: the number is part of the identity.
+expect_exit 4 "$bin/tt" --project default export --dir "$work/legacy"
+# No trailchart/ anywhere: say so instead of inventing one.
+expect_exit 1 "$bin/tt" check --dir "$work/empty"
+
 echo "e2e ok"
