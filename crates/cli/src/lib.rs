@@ -98,6 +98,24 @@ fn projects_to_touch(repo: &repo::Repo, explicit: Option<&str>) -> Result<Vec<St
     }
 }
 
+/// Events as JSON: the epoch stays for machines, and an ISO instant rides along
+/// because `1796932277` is not a date anyone can read.
+fn events_json(events: &[CardEvent]) -> Vec<serde_json::Value> {
+    events
+        .iter()
+        .map(|event| {
+            let mut value = serde_json::to_value(event).unwrap_or(serde_json::Value::Null);
+            if let Some(object) = value.as_object_mut() {
+                object.insert(
+                    "at_iso".to_owned(),
+                    serde_json::Value::String(trailchart_protocol::format_stamp(event.at)),
+                );
+            }
+            value
+        })
+        .collect()
+}
+
 /// Prepend the creation, which the board stores on the card rather than as an
 /// event: a log that starts at the first transition starts mid-sentence.
 fn with_created(view: &CardView, mut events: Vec<CardEvent>) -> Vec<CardEvent> {
@@ -636,8 +654,10 @@ fn execute(cli: Cli) -> Result<(), CliError> {
             if json {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&json!({ "card": card, "events": history }))
-                        .map_err(|e| CliError::Invalid(e.to_string()))?
+                    serde_json::to_string_pretty(
+                        &json!({ "card": card, "events": events_json(&history) })
+                    )
+                    .map_err(|e| CliError::Invalid(e.to_string()))?
                 );
             } else {
                 println!("{}", render::card(&card, now));
@@ -675,7 +695,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         } => {
             let since = since.map(|text| util::since(&text, now)).transpose()?;
             let events = backend.events(card.as_deref(), actor.as_deref(), since, limit)?;
-            emit(json, &events, || render::events(&events, now))?;
+            emit(json, &events_json(&events), || render::events(&events, now))?;
         }
 
         Cmd::Log { id } => {
@@ -687,7 +707,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
             if json {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&events)
+                    serde_json::to_string_pretty(&events_json(&events))
                         .map_err(|e| CliError::Invalid(e.to_string()))?
                 );
             } else {

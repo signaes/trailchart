@@ -225,6 +225,9 @@ expect_contains '- -> idle' "$bin/tt" log e2e-0001
 expect_contains 'in_progress -> done' "$bin/tt" log e2e-0002
 expect_contains '20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]' "$bin/tt" log e2e-0002
 expect_contains 'agent:hermes' "$bin/tt" log e2e-0002
+# JSON carries both: the epoch for machines, the instant for whoever reads it.
+expect_contains 'at_iso.*T[0-9][0-9]:[0-9][0-9]' "$bin/tt" log e2e-0002 --json
+expect_contains 'version' "$bin/tt" log e2e-0002 --json
 # A log that ends without saying so would be a lie: `show` points at `log`.
 expect_contains 'older transitions' "$bin/tt" show e2e-0002 --events 1
 # The log can be asked questions.
