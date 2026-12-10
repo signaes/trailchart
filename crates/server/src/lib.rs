@@ -3,7 +3,6 @@
 
 mod error;
 mod handlers;
-mod wire;
 
 use std::sync::{Arc, Mutex, MutexGuard};
 

@@ -1,12 +1,12 @@
-//! The wire format: JSON in, domain types out.
+//! Requests: what a client sends, and how it becomes a domain command.
 
-use serde::Deserialize;
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
 use trailchart_state::{BlockedOn, CardId, Command};
 
-use crate::error::ApiError;
-
 /// Body of `POST /api/v1/cards`.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreateCard {
     /// Card id.
     pub id: String,
@@ -19,7 +19,10 @@ pub struct CreateCard {
 }
 
 /// Body of `POST /api/v1/cards/{id}/commands`.
-#[derive(Debug, Deserialize)]
+///
+/// The tag is `kind` and the values are the CLI verb names, so the wire and
+/// `tt --help` cannot disagree about what a verb is called.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CommandRequest {
     /// Take an idle card.
@@ -32,7 +35,7 @@ pub enum CommandRequest {
         #[serde(default = "default_lease")]
         lease: i64,
     },
-    /// Push the lease out; only the owner may.
+    /// Push a lease out; only the owner may.
     Renew {
         /// Version the caller read.
         expected_version: u64,
@@ -92,13 +95,6 @@ pub enum CommandRequest {
         /// What was insufficient.
         reason: String,
     },
-    /// Accept finished work (human only).
-    Verify {
-        /// Version the caller read.
-        expected_version: u64,
-        /// Idempotency key.
-        event_id: String,
-    },
     /// Close a card the caller did themselves (human only).
     HumanDone {
         /// Version the caller read.
@@ -107,6 +103,13 @@ pub enum CommandRequest {
         event_id: String,
         /// What was done.
         reason: String,
+    },
+    /// Accept finished work (human only).
+    Verify {
+        /// Version the caller read.
+        expected_version: u64,
+        /// Idempotency key.
+        event_id: String,
     },
     /// Override a live claim (human only).
     ForceRelease {
@@ -125,19 +128,76 @@ fn default_lease() -> i64 {
     1800
 }
 
-/// A request that has been checked and translated.
-pub struct ValidatedCommand {
-    /// The state-machine command.
-    pub command: Command,
-    /// Idempotency key.
-    pub event_id: String,
-    /// True when only a human-scope token may send it.
-    pub human_only: bool,
-}
-
 impl CommandRequest {
+    /// Encode a domain command into its wire form.
+    ///
+    /// The CLI builds every request here instead of assembling JSON by hand, so
+    /// a new verb needs one arm in `from_command` and one in `validate`, in the
+    /// same file, under the same tests.
+    pub fn from_command(command: &Command, event_id: &str) -> Self {
+        let expected_version = command.expected_version();
+        let event_id = event_id.to_owned();
+        match command {
+            Command::Claim { lease, .. } => Self::Claim {
+                expected_version,
+                event_id,
+                lease: *lease,
+            },
+            Command::Renew { lease, .. } => Self::Renew {
+                expected_version,
+                event_id,
+                lease: *lease,
+            },
+            Command::Release { reason, .. } => Self::Release {
+                expected_version,
+                event_id,
+                reason: reason.clone(),
+            },
+            Command::Block {
+                on,
+                reason,
+                depends_on,
+                ..
+            } => Self::Block {
+                expected_version,
+                event_id,
+                on: on.as_str().to_owned(),
+                reason: reason.clone(),
+                depends_on: depends_on.as_ref().map(ToString::to_string),
+            },
+            Command::Unblock { .. } => Self::Unblock {
+                expected_version,
+                event_id,
+            },
+            Command::Done { reason, .. } => Self::Done {
+                expected_version,
+                event_id,
+                reason: reason.clone(),
+            },
+            Command::Reopen { reason, .. } => Self::Reopen {
+                expected_version,
+                event_id,
+                reason: reason.clone(),
+            },
+            Command::HumanDone { reason, .. } => Self::HumanDone {
+                expected_version,
+                event_id,
+                reason: reason.clone(),
+            },
+            Command::Verify { .. } => Self::Verify {
+                expected_version,
+                event_id,
+            },
+            Command::ForceRelease { reason, .. } => Self::ForceRelease {
+                expected_version,
+                event_id,
+                reason: reason.clone(),
+            },
+        }
+    }
+
     /// Translate to a domain command, rejecting anything unusable.
-    pub fn validate(self) -> Result<ValidatedCommand, ApiError> {
+    pub fn validate(self) -> Result<ValidatedCommand, RequestError> {
         match self {
             Self::Claim {
                 expected_version,
@@ -174,14 +234,14 @@ impl CommandRequest {
                 depends_on,
             } => {
                 let on = BlockedOn::parse(&on).ok_or_else(|| {
-                    ApiError::Invalid(format!(
+                    RequestError::Invalid(format!(
                         "unknown blocker '{on}'; use human, dependency or self_pause"
                     ))
                 })?;
                 let depends_on = match depends_on {
                     Some(dep) => Some(
                         CardId::parse(dep)
-                            .map_err(|e| ApiError::Invalid(format!("depends_on: {e}")))?,
+                            .map_err(|e| RequestError::Invalid(format!("depends_on: {e}")))?,
                     ),
                     None => None,
                 };
@@ -246,3 +306,31 @@ impl CommandRequest {
         }
     }
 }
+
+/// A request that has been checked and translated.
+#[derive(Debug)]
+pub struct ValidatedCommand {
+    /// The state-machine command.
+    pub command: Command,
+    /// Idempotency key.
+    pub event_id: String,
+    /// True when only a human-scope token may send it.
+    pub human_only: bool,
+}
+
+/// A request that cannot be turned into a command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RequestError {
+    /// The body is well-formed JSON but the values are not usable.
+    Invalid(String),
+}
+
+impl fmt::Display for RequestError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(why) => f.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for RequestError {}

@@ -1,10 +1,12 @@
 # trailchart development tasks.
 
-# Run the full gate: formatting, lints, tests.
+# Run the full gate: layering, formatting, lints, tests.
 check:
-    cargo fmt --all --check
-    cargo clippy --workspace --all-targets -- -D warnings
-    cargo test --workspace
+    ./scripts/check.sh
+
+# Assert the crate layering: state <- protocol <- store <- {cli, server}.
+boundary:
+    ./scripts/check-boundary.sh
 
 # Run the test suite.
 test:

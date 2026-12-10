@@ -1432,9 +1432,19 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "trailchart-protocol",
  "trailchart-state",
  "trailchart-store",
  "uuid",
+]
+
+[[package]]
+name = "trailchart-protocol"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "trailchart-state",
 ]
 
 [[package]]
@@ -1450,6 +1460,7 @@ dependencies = [
  "tower-http",
  "tracing",
  "tracing-subscriber",
+ "trailchart-protocol",
  "trailchart-state",
  "trailchart-store",
 ]
@@ -1468,6 +1479,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "sha2",
+ "trailchart-protocol",
  "trailchart-state",
  "uuid",
 ]

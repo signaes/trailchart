@@ -11,8 +11,8 @@ use trailchart_state::CardEvent;
 use trailchart_store::{Board, CardView, Outcome, Scope, TokenIdentity, TokenRow};
 
 use crate::error::ApiError;
-use crate::wire::{CommandRequest, CreateCard};
 use crate::{AppState, now};
+use trailchart_protocol::{CommandRequest, CreateCard};
 
 /// Resolve the bearer token in `headers`.
 pub fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<TokenIdentity, ApiError> {

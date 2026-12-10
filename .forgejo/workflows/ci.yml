@@ -27,14 +27,8 @@ jobs:
           "$HOME/.cargo/bin/rustup" component add rustfmt clippy
           "$HOME/.cargo/bin/rustc" --version
 
-      - name: Format
-        run: cargo fmt --all --check
-
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-
-      - name: Test
-        run: cargo test --workspace
+      - name: Gate
+        run: ./scripts/check.sh
 
       - name: End to end
         run: ./scripts/e2e.sh

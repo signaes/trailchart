@@ -7,9 +7,11 @@
 mod error;
 mod store;
 mod tokens;
-mod view;
 
 pub use error::StoreError;
-pub use store::{Outcome, Store};
+pub use store::Store;
 pub use tokens::{Scope, TokenIdentity, TokenRow, generate_token, hash_token};
-pub use view::{Board, CardView};
+
+// The read models are wire types: they are defined in `trailchart-protocol` and
+// re-exported here so existing call sites keep working.
+pub use trailchart_protocol::{Board, CardView, Outcome};

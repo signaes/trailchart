@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 trailchart-state = { path = "../state" }
+trailchart-protocol = { path = "../protocol" }
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde.workspace = true
 sha2 = "0.10"

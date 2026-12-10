@@ -100,6 +100,21 @@ ln -sf trailchart ~/.local/bin/tt
 tt init                      # creates ~/.local/share/trailchart/trailchart.db
 ```
 
+## Crates
+
+| Crate | Owns | May depend on |
+|---|---|---|
+| `trailchart-state` | the card, the commands, the transitions | nothing in this repo |
+| `trailchart-protocol` | the wire: requests, read models, the error body | `state` |
+| `trailchart-store` | SQLite: cards, events, tokens | `state`, `protocol` |
+| `trailchart-cli` | `tt`, the agent's interface | `state`, `protocol`, `store` |
+| `trailchart-server` | `trailchartd`, the HTTP API | `state`, `protocol`, `store` |
+
+`scripts/check-boundary.sh` enforces that table and runs in `just check` and in
+CI, so a dependency crossing a line fails the build instead of being noticed in
+review. `cli` and `server` are siblings: neither imports the other, which is what
+would let the server move to its own repository without touching the core.
+
 ## How an agent uses the board
 
 Agents coordinate through six verbs. Every command prints one line; `--json`

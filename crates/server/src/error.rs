@@ -5,7 +5,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use serde::Serialize;
+use trailchart_protocol::RequestError;
 use trailchart_store::StoreError;
 
 /// What went wrong.
@@ -32,20 +32,8 @@ pub enum ApiError {
     Internal(String),
 }
 
-/// The JSON body every error carries.
-#[derive(Debug, Serialize)]
-pub struct ErrorBody {
-    /// Stable machine-readable code.
-    pub error: &'static str,
-    /// Human-readable explanation.
-    pub message: String,
-    /// Version the caller sent, for conflicts.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub expected: Option<u64>,
-    /// Version on record, for conflicts.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub actual: Option<u64>,
-}
+/// The JSON body every failure carries, shared with the CLI.
+pub use trailchart_protocol::ErrorBody;
 
 impl ApiError {
     /// Stable code for this error.
@@ -78,7 +66,7 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let status = self.status();
         let body = ErrorBody {
-            error: self.code(),
+            error: self.code().to_owned(),
             message: match &self {
                 Self::Unauthorized => "missing, unknown or revoked token".to_owned(),
                 Self::Forbidden(why) => why.clone(),
@@ -113,6 +101,14 @@ impl From<StoreError> for ApiError {
             StoreError::Invalid(message) => Self::Invalid(message),
             StoreError::Corrupt(message) | StoreError::Db(message) => Self::Internal(message),
             StoreError::Unauthorized => Self::Unauthorized,
+        }
+    }
+}
+
+impl From<RequestError> for ApiError {
+    fn from(err: RequestError) -> Self {
+        match err {
+            RequestError::Invalid(why) => Self::Invalid(why),
         }
     }
 }

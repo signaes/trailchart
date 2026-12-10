@@ -7,7 +7,6 @@
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use serde::{Deserialize, Serialize};
 use trailchart_state::{
     Actor, BlockedOn, Card, CardEvent, CardId, CardState, Command, EventKind,
     apply as apply_command, settle as settle_card,
@@ -15,20 +14,9 @@ use trailchart_state::{
 
 use crate::error::{StoreError, classify};
 use crate::tokens::{self, Scope, TokenIdentity, TokenRow};
-use crate::view::{Board, CardView};
+use trailchart_protocol::{Board, CardView, Outcome};
 
 const SCHEMA: &str = include_str!("schema.sql");
-
-/// A card after a command, plus the event that produced it.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Outcome {
-    /// The card, as stored.
-    pub card: CardView,
-    /// The audit entry.
-    pub event: CardEvent,
-    /// True when this event id had already been applied and nothing changed.
-    pub replayed: bool,
-}
 
 /// The database handle.
 pub struct Store {

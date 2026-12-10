@@ -1,7 +1,7 @@
-//! What the CLI and the HTTP API hand out: a card plus its description.
+//! Responses: the read models the CLI and the board hand out.
 
 use serde::{Deserialize, Serialize};
-use trailchart_state::Card;
+use trailchart_state::{Card, CardEvent};
 
 /// A card as stored, flattened for output.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,4 +121,16 @@ impl Board {
             .chain(self.idle.iter())
             .chain(self.done.iter())
     }
+}
+
+/// The result of one command: the card, its audit entry, and whether the call
+/// was a replay of an idempotency key that had already been applied.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Outcome {
+    /// The card, as stored.
+    pub card: CardView,
+    /// The audit entry.
+    pub event: CardEvent,
+    /// True when this event id had already been applied and nothing changed.
+    pub replayed: bool,
 }

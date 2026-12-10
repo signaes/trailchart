@@ -1,6 +1,7 @@
 //! The multi-machine backend: everything goes through the HTTP API.
 
 use serde_json::{Value, json};
+use trailchart_protocol::{CommandRequest, CreateCard};
 use trailchart_state::{Actor, CardEvent, Command};
 use trailchart_store::{Board, CardView, Outcome, Scope, TokenRow};
 
@@ -109,96 +110,13 @@ fn decode_error(status: u16, text: &str) -> CliError {
     }
 }
 
-/// Translate a command into the wire body the server parses.
+/// Encode a command into the wire body the server parses.
+///
+/// The shape lives in `trailchart-protocol` with the test that pins it, so this
+/// file cannot disagree with the server about what a verb looks like.
 pub fn command_body(command: &Command, event_id: &str) -> Value {
-    match command {
-        Command::Claim {
-            lease,
-            expected_version,
-        } => json!({
-            "kind": "claim",
-            "lease": lease,
-            "expected_version": expected_version,
-            "event_id": event_id,
-        }),
-        Command::Renew {
-            lease,
-            expected_version,
-        } => json!({
-            "kind": "renew",
-            "lease": lease,
-            "expected_version": expected_version,
-            "event_id": event_id,
-        }),
-        Command::Release {
-            reason,
-            expected_version,
-        } => json!({
-            "kind": "release",
-            "reason": reason,
-            "expected_version": expected_version,
-            "event_id": event_id,
-        }),
-        Command::Block {
-            on,
-            reason,
-            depends_on,
-            expected_version,
-        } => json!({
-            "kind": "block",
-            "on": on.as_str(),
-            "reason": reason,
-            "depends_on": depends_on.as_ref().map(ToString::to_string),
-            "expected_version": expected_version,
-            "event_id": event_id,
-        }),
-        Command::Unblock { expected_version } => json!({
-            "kind": "unblock",
-            "expected_version": expected_version,
-            "event_id": event_id,
-        }),
-        Command::Done {
-            reason,
-            expected_version,
-        } => json!({
-            "kind": "done",
-            "reason": reason,
-            "expected_version": expected_version,
-            "event_id": event_id,
-        }),
-        Command::Reopen {
-            reason,
-            expected_version,
-        } => json!({
-            "kind": "reopen",
-            "reason": reason,
-            "expected_version": expected_version,
-            "event_id": event_id,
-        }),
-        Command::HumanDone {
-            reason,
-            expected_version,
-        } => json!({
-            "kind": "human_done",
-            "reason": reason,
-            "expected_version": expected_version,
-            "event_id": event_id,
-        }),
-        Command::Verify { expected_version } => json!({
-            "kind": "verify",
-            "expected_version": expected_version,
-            "event_id": event_id,
-        }),
-        Command::ForceRelease {
-            reason,
-            expected_version,
-        } => json!({
-            "kind": "force_release",
-            "reason": reason,
-            "expected_version": expected_version,
-            "event_id": event_id,
-        }),
-    }
+    serde_json::to_value(CommandRequest::from_command(command, event_id))
+        .expect("a protocol request always serializes")
 }
 
 impl Backend for Remote {
@@ -207,7 +125,13 @@ impl Backend for Remote {
     }
 
     fn create(&mut self, id: &str, title: &str, body: Option<&str>) -> Result<CardView, CliError> {
-        let body = json!({ "id": id, "title": title, "body": body });
+        let card = CreateCard {
+            id: id.to_owned(),
+            title: Some(title.to_owned()),
+            body: body.map(str::to_owned),
+        };
+        let body = serde_json::to_value(card)
+            .map_err(|e| CliError::Transport(format!("could not encode the card: {e}")))?;
         Self::read(self.send("POST", "/api/v1/cards", Some(body))?)
     }
 
