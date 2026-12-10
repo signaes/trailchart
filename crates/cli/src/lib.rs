@@ -24,7 +24,16 @@ use trailchart_store::{Scope, Store};
 
 /// Parse arguments and run.
 pub fn run() -> ExitCode {
-    let cli = Cli::parse();
+    // clap exits 2 on a usage error, which would collide with the exit code we
+    // reserve for version conflicts. Usage is 1; --help/--version still exit 0.
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(err) => {
+            let code = if err.use_stderr() { 1 } else { 0 };
+            let _ = err.print();
+            return ExitCode::from(code);
+        }
+    };
     match execute(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
@@ -57,6 +66,8 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         None => Box::new(Local::open(db.clone())?),
     };
     let now = util::now();
+    // A caller may pin the idempotency key; otherwise every invocation gets one.
+    let event_id = cli.event_id.clone().unwrap_or_else(util::event_id);
 
     match cli.cmd {
         Cmd::Init => {
@@ -82,12 +93,8 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         } => {
             let actor = util::actor(&agent)?;
             let expected = expected_version(&mut *backend, &id, version)?;
-            let outcome = backend.apply(
-                &actor,
-                &id,
-                &Command::claim(lease, expected),
-                &util::event_id(),
-            )?;
+            let outcome =
+                backend.apply(&actor, &id, &Command::claim(lease, expected), &event_id)?;
             emit(json, &outcome, || render::outcome(&outcome, now))?;
         }
 
@@ -103,7 +110,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                 &actor,
                 &id,
                 &Command::release(reason.as_deref(), expected),
-                &util::event_id(),
+                &event_id,
             )?;
             emit(json, &outcome, || render::outcome(&outcome, now))?;
         }
@@ -134,7 +141,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                 &actor,
                 &id,
                 &Command::block(on, &reason, depends_on, expected),
-                &util::event_id(),
+                &event_id,
             )?;
             emit(json, &outcome, || render::outcome(&outcome, now))?;
         }
@@ -142,8 +149,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         Cmd::Unblock { id, agent, version } => {
             let actor = util::actor(&agent)?;
             let expected = expected_version(&mut *backend, &id, version)?;
-            let outcome =
-                backend.apply(&actor, &id, &Command::unblock(expected), &util::event_id())?;
+            let outcome = backend.apply(&actor, &id, &Command::unblock(expected), &event_id)?;
             emit(json, &outcome, || render::outcome(&outcome, now))?;
         }
 
@@ -159,7 +165,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                 &actor,
                 &id,
                 &Command::done(reason.as_deref(), expected),
-                &util::event_id(),
+                &event_id,
             )?;
             emit(json, &outcome, || render::outcome(&outcome, now))?;
         }
@@ -172,23 +178,15 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         } => {
             let actor = util::actor(&agent)?;
             let expected = expected_version(&mut *backend, &id, version)?;
-            let outcome = backend.apply(
-                &actor,
-                &id,
-                &Command::reopen(&reason, expected),
-                &util::event_id(),
-            )?;
+            let outcome =
+                backend.apply(&actor, &id, &Command::reopen(&reason, expected), &event_id)?;
             emit(json, &outcome, || render::outcome(&outcome, now))?;
         }
 
         Cmd::Verify { id, version } => {
             let expected = expected_version(&mut *backend, &id, version)?;
-            let outcome = backend.apply(
-                &Actor::Human,
-                &id,
-                &Command::verify(expected),
-                &util::event_id(),
-            )?;
+            let outcome =
+                backend.apply(&Actor::Human, &id, &Command::verify(expected), &event_id)?;
             emit(json, &outcome, || render::outcome(&outcome, now))?;
         }
 
@@ -198,7 +196,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                 &Actor::Human,
                 &id,
                 &Command::force_release(&reason, expected),
-                &util::event_id(),
+                &event_id,
             )?;
             emit(json, &outcome, || render::outcome(&outcome, now))?;
         }
@@ -220,7 +218,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                     &actor,
                     &card.id,
                     &Command::claim(lease, card.version),
-                    &util::event_id(),
+                    &event_id,
                 ) {
                     Ok(outcome) => {
                         claimed = Some(outcome);

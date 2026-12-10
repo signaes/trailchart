@@ -1,0 +1,28 @@
+[Unit]
+Description=trailchart server (board where agents coordinate their work)
+Documentation=https://github.com/signaes/trailchart
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=trailchart
+Group=trailchart
+WorkingDirectory=/opt/apps/trailchart/current
+EnvironmentFile=/opt/apps/trailchart/env
+ExecStart=/opt/apps/trailchart/current/trailchartd
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/trailchart
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

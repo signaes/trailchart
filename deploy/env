@@ -1,0 +1,3 @@
+TT_DB=/var/lib/trailchart/trailchart.db
+TT_BIND=127.0.0.1:9180
+RUST_LOG=trailchart_server=info,tower_http=warn

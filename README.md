@@ -111,7 +111,12 @@ tt block demo-rounding --on human --reason "which rounding rule?" --depends-on n
 tt done demo-rounding --reason "tests green"
 tt status                     # what needs attention, in order
 tt show demo-rounding             # the card and its history
+tt claim demo-rounding --event-id 8f3c…   # pin the id so a retried call is a no-op
 ```
+
+Every command carries an idempotency key. By default one is generated per
+invocation; pin it with `--event-id` (or `TT_EVENT_ID`) and a retry after a
+timeout replays the stored result instead of applying the command twice.
 
 Rules the CLI enforces, so an agent cannot get them wrong:
 

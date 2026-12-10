@@ -62,10 +62,7 @@ pub async fn get_card(
 ) -> Result<Json<CardView>, ApiError> {
     authenticate(&state, &headers)?;
     let store = state.lock();
-    store
-        .get(&id)?
-        .map(Json)
-        .ok_or(ApiError::NotFound(id))
+    store.get(&id)?.map(Json).ok_or(ApiError::NotFound(id))
 }
 
 /// Create a card.

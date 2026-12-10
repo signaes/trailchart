@@ -31,6 +31,11 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub json: bool,
 
+    /// Pin the idempotency key so a retried call cannot apply twice
+    /// (default: a fresh key per invocation).
+    #[arg(long, global = true, env = "TT_EVENT_ID", value_name = "ID")]
+    pub event_id: Option<String>,
+
     /// Subcommand.
     #[command(subcommand)]
     pub cmd: Cmd,
