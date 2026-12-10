@@ -19,6 +19,7 @@ target, install, restart.
 | S1 | SQLite persistence: cards, event log, tokens | **done** |
 | S2 | `tt` CLI: local and remote, exit codes, idempotent events | **done** |
 | S3 | `trailchartd`: HTTP API with bearer tokens | **done** — live at <your-domain> |
+| S3.5 | Cards as files (`export`, `new`, `import`, `pull`, `push`), `tt log` | **done** |
 | S4 | Human UI: login, board columns, comments | next |
 
 ## Why four states and not five
@@ -201,24 +202,43 @@ tt block demo-rounding --on human --reason "which rounding rule?" --depends-on n
 tt done demo-rounding --reason "tests green"
 tt human-done demo-rounding --reason "fixed by hand, no agent involved"   # human token
 tt status                     # what needs attention, in order
-tt show demo-rounding             # the card, plus its last ten transitions
+tt show demo-rounding             # the card and its most recent transitions
 tt log demo-rounding              # everything that ever happened to it
 tt events --since 12h --actor agent:hermes   # what one agent did today
 tt claim demo-rounding --event-id 8f3c…   # pin the id so a retried call is a no-op
 ```
 
-The history is append-only and never enters git: one row per transition with an
-instant, the actor (`agent:hermes`, `human`), the states it moved between, why,
-and — in `tt log` — how long the card stayed in the state it left. `git` has no
-clock and no identity to enforce, so the log lives on the server where it cannot
-be edited:
+### History
+
+The history is append-only and never enters git. One record per event, and
+creation is an event like any other:
 
 ```
 $ tt log demo-rounding
-2026-12-10T19:51:17Z  just now  reopened        done -> idle               human                2d  (no tests)
-2026-12-10T19:51:17Z       2d  completed       in_progress -> done        agent:hermes        1h  (shipped)
-2026-12-10T19:51:17Z       2d  claimed         idle -> in_progress        agent:hermes         -
+2026-12-10T19:51:17Z  #25  2d  reopened        done -> idle             human         2d  (no tests)
+2026-12-10T19:51:17Z  #24  2d  completed       in_progress -> done      agent:hermes  1h  (shipped)
+2026-12-10T19:51:17Z  #23  2d  claimed         idle -> in_progress      agent:hermes   -
+2026-12-10T19:48:02Z  #22  2d  created         - -> idle                agent:hermes   -
 ```
+
+`#seq` is the record's own identifier, assigned by the database; it is unique
+across the whole board, so logs from different cards can be merged and ordered by
+one key, while `version` stays per-card for optimistic concurrency. The last
+column is how long the card stayed in the state it left, and the story opens with
+`created` because a history that begins at the first `claim` begins mid-sentence.
+
+The creation record carries `version` 0 — a card's first version is 1, so it never
+collides with a transition — and names the token that asked for the card. A board
+upgraded from an older schema gets one `created` row per card with `system` as the
+author, which is the honest answer: the board wrote it on behalf of nobody.
+
+`tt events` takes `--card`, `--actor` and `--since` (`30m`, `12h`, `7d`,
+`2026-12-01`, or a full ISO instant), and `--limit 0` returns every record. Every
+verb accepts `--json`; events come back as an array carrying `seq`, `at` (epoch,
+for machines) and `at_iso` (the instant, for whoever reads it).
+
+`git` has no clock and no identity to enforce, so the log stays on the server,
+where it cannot be edited.
 
 Every command carries an idempotency key. By default one is generated per
 invocation; pin it with `--event-id` (or `TT_EVENT_ID`) and a retry after a
@@ -273,6 +293,12 @@ trailchartd --db /var/lib/trailchart/trailchart.db --bind 127.0.0.1:9180
 front (Caddy, nginx). Tokens are stored as SHA-256, the plaintext is never
 persisted, and `human`-scope tokens are required for `verify`, `force-release`
 and token administration.
+
+The database carries its own schema version (`PRAGMA user_version`) and upgrades
+in place when a newer build opens it — no dump, no manual step. A database written
+by a *newer* build is refused with a message naming both versions instead of being
+half-read, and every upgrade is covered by a test that opens a database from
+before the change.
 
 ## Develop
 

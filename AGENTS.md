@@ -95,10 +95,16 @@ tt block <id> --on dependency --depends-on <id>
 tt done <id> --reason "<what you did, and the test that proves it>"
 tt human-done <id> --reason "<what was done>"   # humans only, see below
 tt show <id>                    # read before you write: this is your version
+tt log <id>                     # the whole story: who, when, and how long in each state
 ```
 
 - `done` is not accepted. Only a human `verify` sets `verified_at`; never report
   work as accepted when all you did was finish it.
+- `tt log <id>` is the story rather than the state: every record with its own
+  `#seq`, the actor, the states it moved between, the reason, and how long the card
+  sat in each state. When a card is not where you expect, read it before guessing —
+  "the previous agent released it" and "its lease expired while it was still
+  working" look identical in `tt show` and nothing alike in the log.
 - `human-done` is the human's own path for work they did by hand: it closes the
   card and records the acceptance in one step. It is human-scope only — an agent
   that runs it gets exit 7. If you finished the work, `tt done`.
