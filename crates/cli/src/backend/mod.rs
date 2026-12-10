@@ -11,6 +11,18 @@ use trailchart_store::{Board, CardView, Outcome, Project, Scope, TokenRow};
 
 use crate::error::CliError;
 
+/// Which tokens a revoke names: one row by handle, or every row of an agent.
+///
+/// A leaked token is one row. Rotating all of an agent's tokens because one byte
+/// string escaped is the failure this enum exists to avoid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenTarget<'a> {
+    /// The first 8 hex characters of `token_hash`, as `tt token ls` prints them.
+    Handle(&'a str),
+    /// Every active token the named agent owns.
+    Agent(&'a str),
+}
+
 /// What the CLI needs from wherever the data lives.
 pub trait Backend {
     /// Human-readable description of the resolved target, for `doctor`.
@@ -58,11 +70,16 @@ pub trait Backend {
         limit: u32,
     ) -> Result<Vec<CardEvent>, CliError>;
 
-    /// Mint a token.
-    fn add_token(&mut self, agent: &str, scope: Scope) -> Result<String, CliError>;
+    /// Mint a token, optionally bound to one project.
+    fn add_token(
+        &mut self,
+        agent: &str,
+        scope: Scope,
+        project: Option<&str>,
+    ) -> Result<String, CliError>;
 
-    /// Revoke an agent's tokens.
-    fn revoke_token(&mut self, agent: &str) -> Result<usize, CliError>;
+    /// Revoke one token by handle, or every token of an agent.
+    fn revoke_tokens(&mut self, target: TokenTarget<'_>) -> Result<usize, CliError>;
 
     /// List tokens.
     fn tokens(&mut self) -> Result<Vec<TokenRow>, CliError>;

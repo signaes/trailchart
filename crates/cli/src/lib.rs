@@ -18,7 +18,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use args::{BlockReason, Cli, Cmd, ProjectCmd, ScopeChoice, TokenCmd};
-use backend::{Backend, Local, Remote};
+use backend::{Backend, Local, Remote, TokenTarget};
 use error::CliError;
 use trailchart_protocol::CardView;
 use trailchart_state::{
@@ -725,30 +725,57 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         }
 
         Cmd::Token { cmd } => match cmd {
-            TokenCmd::Add { agent, scope } => {
+            TokenCmd::Add {
+                agent,
+                scope,
+                project,
+            } => {
                 let scope = match scope {
                     ScopeChoice::Agent => Scope::Agent,
                     ScopeChoice::Human => Scope::Human,
                 };
-                let token = backend.add_token(&agent, scope)?;
+                let token = backend.add_token(&agent, scope, project.as_deref())?;
                 if json {
                     println!(
                         "{}",
-                        json!({ "agent": agent, "scope": scope.as_str(), "token": token })
+                        json!({
+                            "agent": agent,
+                            "scope": scope.as_str(),
+                            "project": project,
+                            "token": token,
+                        })
                     );
                 } else {
                     println!("{token}");
                     eprintln!("shown once: store it now.");
                 }
             }
-            TokenCmd::Revoke { agent } => {
-                let revoked = backend.revoke_token(&agent)?;
-                if json {
-                    println!("{}", json!({ "agent": agent, "revoked": revoked }));
-                } else {
-                    println!("revoked {revoked} token(s) for {agent}");
+            TokenCmd::Revoke { id, agent } => match (id, agent) {
+                (Some(handle), None) => {
+                    let revoked = backend.revoke_tokens(TokenTarget::Handle(&handle))?;
+                    if json {
+                        println!("{}", json!({ "id": handle, "revoked": revoked }));
+                    } else if revoked == 0 {
+                        println!("token {handle} was already revoked");
+                    } else {
+                        println!("revoked token {handle}");
+                    }
                 }
-            }
+                (None, Some(agent)) => {
+                    let revoked = backend.revoke_tokens(TokenTarget::Agent(&agent))?;
+                    if json {
+                        println!("{}", json!({ "agent": agent, "revoked": revoked }));
+                    } else {
+                        println!("revoked {revoked} token(s) for {agent}");
+                    }
+                }
+                _ => {
+                    return Err(CliError::Invalid(
+                        "name exactly one: --id <handle> (one token) or --agent <name> (all of them)"
+                            .to_owned(),
+                    ));
+                }
+            },
             TokenCmd::List => {
                 let rows = backend.tokens()?;
                 emit(json, &rows, || render::tokens(&rows, now))?;

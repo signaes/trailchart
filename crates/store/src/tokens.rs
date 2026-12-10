@@ -1,4 +1,4 @@
-//! Agent tokens: generated once, stored hashed, revoked by agent.
+//! Agent tokens: generated once, stored hashed, revoked by handle or by agent.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -39,21 +39,54 @@ pub struct TokenIdentity {
     pub actor: Actor,
     /// What the token may do.
     pub scope: Scope,
+    /// The one project an agent token is confined to; `None` spans the board.
+    pub project: Option<String>,
+}
+
+impl TokenIdentity {
+    /// The project this token is confined to, if any.
+    ///
+    /// A human token spans every project, and a token minted before the column
+    /// existed is unbound: both answer `None`.
+    pub fn bound_project(&self) -> Option<&str> {
+        match self.scope {
+            Scope::Human => None,
+            Scope::Agent => self.project.as_deref(),
+        }
+    }
+
+    /// Whether this identity may act on a card that lives in `project`.
+    pub fn allows_project(&self, project: &str) -> bool {
+        self.bound_project().is_none_or(|bound| bound == project)
+    }
 }
 
 /// A token row without the hash.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TokenRow {
+    /// Short identifier: the first 8 hex characters of the hash. A handle, not
+    /// a secret — it names the row and cannot authenticate anything.
+    pub handle: String,
     /// Agent name.
     pub agent: String,
     /// Scope.
     pub scope: String,
+    /// The project an agent token is bound to; `None` means the whole board.
+    pub project: Option<String>,
     /// Creation time, unix seconds.
     pub created_at: i64,
     /// Revocation time, if revoked.
     pub revoked_at: Option<i64>,
     /// True while the token is usable.
     pub active: bool,
+}
+
+/// The handle for a stored hash: its first 8 hex characters.
+///
+/// Long enough to tell rows apart in practice, short enough to type, and
+/// useless as a credential because 192 bits of hash remain hidden.
+pub fn handle(hash: &str) -> String {
+    hash.chars().take(8).collect()
 }
 
 /// SHA-256 of the token, hex. Only this ever touches the database.
@@ -75,7 +108,7 @@ pub fn generate_token() -> String {
 }
 
 /// Build the identity a token with this scope acts as.
-pub fn identity(agent: &str, scope: Scope) -> Result<TokenIdentity, String> {
+pub fn identity(agent: &str, scope: Scope, project: Option<&str>) -> Result<TokenIdentity, String> {
     let actor = match scope {
         Scope::Human => Actor::Human,
         Scope::Agent => Actor::Agent(
@@ -83,5 +116,14 @@ pub fn identity(agent: &str, scope: Scope) -> Result<TokenIdentity, String> {
                 .map_err(|e| format!("agent name '{agent}' is not usable: {e}"))?,
         ),
     };
-    Ok(TokenIdentity { actor, scope })
+    // A human token ignores the column: it spans the board by definition.
+    let project = match scope {
+        Scope::Human => None,
+        Scope::Agent => project.map(str::to_owned),
+    };
+    Ok(TokenIdentity {
+        actor,
+        scope,
+        project,
+    })
 }

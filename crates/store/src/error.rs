@@ -11,6 +11,8 @@ pub enum StoreError {
     NotFound(String),
     /// No project with that slug.
     NoProject(String),
+    /// No token with that handle.
+    NoToken(String),
     /// Something with that name already exists; carries `card 'x'` or
     /// `project 'x'`.
     Duplicate(String),
@@ -38,6 +40,7 @@ impl fmt::Display for StoreError {
         match self {
             Self::NotFound(id) => write!(f, "no card '{id}'"),
             Self::NoProject(slug) => write!(f, "no project '{slug}'"),
+            Self::NoToken(handle) => write!(f, "no token '{handle}'"),
             Self::Duplicate(what) => write!(f, "{what} already exists"),
             Self::Conflict { expected, actual } => write!(
                 f,

@@ -5,7 +5,7 @@ use trailchart_protocol::{CommandRequest, CreateCard};
 use trailchart_state::{Actor, CardEvent, Command};
 use trailchart_store::{Board, CardView, Outcome, Project, Scope, TokenRow};
 
-use crate::backend::Backend;
+use crate::backend::{Backend, TokenTarget};
 use crate::error::CliError;
 
 /// A backend that talks to a trailchart server.
@@ -214,8 +214,13 @@ impl Backend for Remote {
         Self::read(self.send("GET", &path, None)?)
     }
 
-    fn add_token(&mut self, agent: &str, scope: Scope) -> Result<String, CliError> {
-        let body = json!({ "agent": agent, "scope": scope.as_str() });
+    fn add_token(
+        &mut self,
+        agent: &str,
+        scope: Scope,
+        project: Option<&str>,
+    ) -> Result<String, CliError> {
+        let body = json!({ "agent": agent, "scope": scope.as_str(), "project": project });
         let value = self.send("POST", "/api/v1/tokens", Some(body))?;
         value
             .get("token")
@@ -224,8 +229,14 @@ impl Backend for Remote {
             .ok_or_else(|| CliError::Transport("server did not return a token".to_owned()))
     }
 
-    fn revoke_token(&mut self, agent: &str) -> Result<usize, CliError> {
-        let value = self.send("DELETE", &format!("/api/v1/tokens/{agent}"), None)?;
+    fn revoke_tokens(&mut self, target: TokenTarget<'_>) -> Result<usize, CliError> {
+        // The path form keeps its meaning; the handle rides a query because a
+        // path segment cannot say whether it is an agent or a handle.
+        let path = match target {
+            TokenTarget::Agent(agent) => format!("/api/v1/tokens/{agent}"),
+            TokenTarget::Handle(handle) => format!("/api/v1/tokens?id={handle}"),
+        };
+        let value = self.send("DELETE", &path, None)?;
         Ok(value
             .get("revoked")
             .and_then(Value::as_u64)

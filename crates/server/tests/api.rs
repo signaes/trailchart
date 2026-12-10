@@ -14,8 +14,8 @@ const NOW: i64 = 1_700_000_000;
 
 fn fixture() -> (Router, String, String) {
     let mut store = Store::open_in_memory().unwrap();
-    let agent = store.add_token("hermes", Scope::Agent, NOW).unwrap();
-    let human = store.add_token("human", Scope::Human, NOW).unwrap();
+    let agent = store.add_token("hermes", Scope::Agent, None, NOW).unwrap();
+    let human = store.add_token("human", Scope::Human, None, NOW).unwrap();
     (router(App::new(store)), agent, human)
 }
 

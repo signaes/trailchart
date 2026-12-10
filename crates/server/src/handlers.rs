@@ -12,6 +12,7 @@ use trailchart_store::{
     Board, CardView, DEFAULT_PROJECT, Outcome, Project, Scope, TokenIdentity, TokenRow,
 };
 
+use crate::access;
 use crate::error::ApiError;
 use crate::{AppState, now};
 use trailchart_protocol::{CommandRequest, CreateCard};
@@ -61,9 +62,10 @@ pub async fn list_cards(
     headers: HeaderMap,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Vec<CardView>>, ApiError> {
-    authenticate(&state, &headers)?;
+    let identity = authenticate(&state, &headers)?;
+    let project = access::read_project(&identity, project_of(&params))?;
     let store = state.lock();
-    Ok(Json(store.all(project_of(&params))?))
+    Ok(Json(store.all(project.as_deref())?))
 }
 
 /// One card.
@@ -72,12 +74,13 @@ pub async fn get_card(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<CardView>, ApiError> {
-    authenticate(&state, &headers)?;
+    let identity = authenticate(&state, &headers)?;
     let store = state.lock();
-    store
+    let card = store
         .get(&id)?
-        .map(Json)
-        .ok_or_else(|| ApiError::NotFound(format!("no card '{id}'")))
+        .ok_or_else(|| ApiError::NotFound(format!("no card '{id}'")))?;
+    access::check_card(&identity, &card)?;
+    Ok(Json(card))
 }
 
 /// Create a card.
@@ -88,10 +91,10 @@ pub async fn create_card(
 ) -> Result<Json<CardView>, ApiError> {
     let identity = authenticate(&state, &headers)?;
     let title = body.title.unwrap_or_else(|| body.id.clone());
-    let project = body.project.as_deref().unwrap_or(DEFAULT_PROJECT);
+    let project = access::write_project(&identity, body.project.as_deref(), DEFAULT_PROJECT)?;
     let mut store = state.lock();
     Ok(Json(store.create_as(
-        project,
+        &project,
         &body.id,
         &title,
         body.body.as_deref(),
@@ -139,6 +142,12 @@ pub async fn apply_command(
         require_human(&identity)?;
     }
     let mut store = state.lock();
+    // The write path is where the bind must bite: an agent token for one
+    // project must not move a card that lives in another.
+    let card = store
+        .get(&id)?
+        .ok_or_else(|| ApiError::NotFound(format!("no card '{id}'")))?;
+    access::check_card(&identity, &card)?;
     Ok(Json(store.apply(
         &id,
         &identity.actor,
@@ -154,9 +163,10 @@ pub async fn board(
     headers: HeaderMap,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Board>, ApiError> {
-    authenticate(&state, &headers)?;
+    let identity = authenticate(&state, &headers)?;
+    let project = access::read_project(&identity, project_of(&params))?;
     let store = state.lock();
-    Ok(Json(store.board(project_of(&params), now())?))
+    Ok(Json(store.board(project.as_deref(), now())?))
 }
 
 /// The projects on this board, with card counts.
@@ -222,9 +232,10 @@ pub async fn settle(
     headers: HeaderMap,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Vec<CardEvent>>, ApiError> {
-    authenticate(&state, &headers)?;
+    let identity = authenticate(&state, &headers)?;
+    let project = access::read_project(&identity, project_of(&params))?;
     let mut store = state.lock();
-    Ok(Json(store.settle(project_of(&params), now())?))
+    Ok(Json(store.settle(project.as_deref(), now())?))
 }
 
 /// Tokens, without their secrets.
@@ -259,17 +270,23 @@ pub async fn add_token(
         })
         .transpose()?
         .unwrap_or(Scope::Agent);
+    let project = body
+        .get("project")
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|slug| !slug.is_empty());
 
     let mut store = state.lock();
-    let token = store.add_token(agent, scope, now())?;
+    let token = store.add_token(agent, scope, project, now())?;
     Ok(Json(serde_json::json!({
         "agent": agent,
         "scope": scope.as_str(),
+        "project": project,
         "token": token,
     })))
 }
 
-/// Revoke an agent's tokens.
+/// Revoke every active token an agent owns.
 pub async fn revoke_token(
     State(state): State<AppState>,
     Path(agent): Path<String>,
@@ -282,4 +299,36 @@ pub async fn revoke_token(
     Ok(Json(
         serde_json::json!({ "agent": agent, "revoked": revoked }),
     ))
+}
+
+/// Revoke by handle: `DELETE /api/v1/tokens?id=<handle>`.
+///
+/// A handle names one row, so one leaked token no longer forces rotating every
+/// token the agent owns. `?agent=` is accepted too, for symmetry with the path
+/// form; naming both or neither is a usage error.
+pub async fn revoke_one_token(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let identity = authenticate(&state, &headers)?;
+    require_human(&identity)?;
+    let mut store = state.lock();
+    match (params.get("id"), params.get("agent")) {
+        (Some(handle), None) => {
+            let revoked = store.revoke_token_by_handle(handle, now())?;
+            Ok(Json(
+                serde_json::json!({ "handle": handle, "revoked": revoked }),
+            ))
+        }
+        (None, Some(agent)) => {
+            let revoked = store.revoke_token(agent, now())?;
+            Ok(Json(
+                serde_json::json!({ "agent": agent, "revoked": revoked }),
+            ))
+        }
+        _ => Err(ApiError::Invalid(
+            "name exactly one: ?id=<handle> or ?agent=<name>".to_owned(),
+        )),
+    }
 }

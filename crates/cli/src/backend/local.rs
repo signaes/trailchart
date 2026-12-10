@@ -7,7 +7,7 @@ use trailchart_store::{
     Board, CardView, DEFAULT_PROJECT, Outcome, Project, Scope, Store, TokenRow,
 };
 
-use crate::backend::Backend;
+use crate::backend::{Backend, TokenTarget};
 use crate::error::CliError;
 use crate::util;
 
@@ -96,12 +96,20 @@ impl Backend for Local {
         Ok(self.store.events(card, actor, since, limit)?)
     }
 
-    fn add_token(&mut self, agent: &str, scope: Scope) -> Result<String, CliError> {
-        Ok(self.store.add_token(agent, scope, self.now)?)
+    fn add_token(
+        &mut self,
+        agent: &str,
+        scope: Scope,
+        project: Option<&str>,
+    ) -> Result<String, CliError> {
+        Ok(self.store.add_token(agent, scope, project, self.now)?)
     }
 
-    fn revoke_token(&mut self, agent: &str) -> Result<usize, CliError> {
-        Ok(self.store.revoke_token(agent, self.now)?)
+    fn revoke_tokens(&mut self, target: TokenTarget<'_>) -> Result<usize, CliError> {
+        Ok(match target {
+            TokenTarget::Agent(agent) => self.store.revoke_token(agent, self.now)?,
+            TokenTarget::Handle(handle) => self.store.revoke_token_by_handle(handle, self.now)?,
+        })
     }
 
     fn tokens(&mut self) -> Result<Vec<TokenRow>, CliError> {

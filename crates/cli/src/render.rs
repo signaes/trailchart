@@ -219,22 +219,33 @@ pub fn outcome(outcome: &Outcome, now: i64) -> String {
     out
 }
 
-/// Tokens without their secrets.
+/// Tokens by handle: who owns them, where they apply, and whether they can still
+/// authenticate. The handle names a row; it is not a credential.
 pub fn tokens(rows: &[TokenRow], now: i64) -> String {
     if rows.is_empty() {
         return "no tokens".to_owned();
     }
     let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "{:<8}  {:<11} {:<6} {:<8} {:>8}  STATE",
+        "HANDLE", "AGENT", "SCOPE", "PROJECT", "CREATED"
+    );
     for row in rows {
         let _ = writeln!(
             out,
-            "{:<12} {:<6} created {:>7}  {}",
+            "{:<8}  {:<11} {:<6} {:<8} {:>8}  {}",
+            row.handle,
             row.agent,
             row.scope,
+            row.project.as_deref().unwrap_or("-"),
             util::age(row.created_at, now),
-            if row.active { "active" } else { "revoked" }
+            if row.active { "live" } else { "revoked" }
         );
     }
+    out.push_str(
+        "\nthe handle is the first 8 hex characters of the hash: an identifier, not a secret\n",
+    );
     out.trim_end().to_owned()
 }
 

@@ -393,12 +393,37 @@ impl Store {
     }
 
     /// Mint a token for an agent (or for the human), returning it once.
-    pub fn add_token(&mut self, agent: &str, scope: Scope, now: i64) -> Result<String, StoreError> {
-        tokens::identity(agent, scope).map_err(StoreError::Invalid)?;
+    ///
+    /// `project` binds an agent token to one project; `None` leaves it spanning
+    /// the board, which is what every token minted before the column existed is.
+    /// A human token ignores it: a human spans every project by decision.
+    pub fn add_token(
+        &mut self,
+        agent: &str,
+        scope: Scope,
+        project: Option<&str>,
+        now: i64,
+    ) -> Result<String, StoreError> {
+        tokens::identity(agent, scope, project).map_err(StoreError::Invalid)?;
+        if scope == Scope::Human && project.is_some() {
+            return Err(StoreError::Invalid(
+                "a human token spans every project: drop --project (and $TT_PROJECT) for a human token".to_owned(),
+            ));
+        }
+        if let Some(slug) = project {
+            self.project_id(slug)?;
+        }
         let token = tokens::generate_token();
         self.conn.execute(
-            "INSERT INTO tokens (token_hash, agent, scope, created_at) VALUES (?1, ?2, ?3, ?4)",
-            params![tokens::hash_token(&token), agent, scope.as_str(), now],
+            "INSERT INTO tokens (token_hash, agent, scope, project, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                tokens::hash_token(&token),
+                agent,
+                scope.as_str(),
+                project,
+                now
+            ],
         )?;
         Ok(token)
     }
@@ -411,17 +436,50 @@ impl Store {
         )?)
     }
 
-    /// Tokens without their hashes.
+    /// Revoke exactly one token, named by its handle (a prefix of the hash).
+    ///
+    /// One leaked token must not force rotating the others, so this targets a
+    /// row rather than an agent. A prefix that matches several rows is refused
+    /// with the count instead of guessing, and revoking twice is a no-op.
+    pub fn revoke_token_by_handle(&mut self, handle: &str, now: i64) -> Result<usize, StoreError> {
+        let handle = handle.trim().to_ascii_lowercase();
+        if handle.is_empty() || !handle.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err(StoreError::Invalid(format!(
+                "'{handle}' is not a token handle; `tt token ls` prints one (8 hex characters, not a secret)"
+            )));
+        }
+        let mut stmt = self
+            .conn
+            .prepare("SELECT token_hash FROM tokens WHERE token_hash LIKE ?1 || '%'")?;
+        let hashes: Vec<String> = stmt
+            .query_map([&handle], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        match hashes.len() {
+            0 => Err(StoreError::NoToken(handle)),
+            1 => Ok(self.conn.execute(
+                "UPDATE tokens SET revoked_at=?1 WHERE token_hash=?2 AND revoked_at IS NULL",
+                params![now, hashes[0]],
+            )?),
+            matches => Err(StoreError::Invalid(format!(
+                "token handle '{handle}' matches {matches} tokens; use more characters"
+            ))),
+        }
+    }
+
+    /// Tokens without their secrets: a handle, who owns it, and where it applies.
     pub fn tokens(&self) -> Result<Vec<TokenRow>, StoreError> {
         let mut stmt = self.conn.prepare(
-            "SELECT agent, scope, created_at, revoked_at FROM tokens ORDER BY created_at",
+            "SELECT substr(token_hash, 1, 8), agent, scope, project, created_at, revoked_at
+             FROM tokens ORDER BY created_at, token_hash",
         )?;
         let rows = stmt.query_map([], |row| {
-            let revoked_at: Option<i64> = row.get(3)?;
+            let revoked_at: Option<i64> = row.get(5)?;
             Ok(TokenRow {
-                agent: row.get(0)?,
-                scope: row.get(1)?,
-                created_at: row.get(2)?,
+                handle: row.get(0)?,
+                agent: row.get(1)?,
+                scope: row.get(2)?,
+                project: row.get(3)?,
+                created_at: row.get(4)?,
                 revoked_at,
                 active: revoked_at.is_none(),
             })
@@ -436,20 +494,22 @@ impl Store {
     /// Resolve a presented token, or `None` if unknown or revoked.
     pub fn authenticate(&self, token: &str) -> Result<Option<TokenIdentity>, StoreError> {
         let hash = tokens::hash_token(token);
-        let row: Option<(String, String)> = self
+        let row: Option<(String, String, Option<String>)> = self
             .conn
             .query_row(
-                "SELECT agent, scope FROM tokens WHERE token_hash=?1 AND revoked_at IS NULL",
+                "SELECT agent, scope, project FROM tokens
+                 WHERE token_hash=?1 AND revoked_at IS NULL",
                 [hash],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        let Some((agent, scope_raw)) = row else {
+        let Some((agent, scope_raw, project)) = row else {
             return Ok(None);
         };
         let scope = Scope::parse(&scope_raw)
             .ok_or_else(|| StoreError::Corrupt(format!("unknown scope '{scope_raw}'")))?;
-        let identity = tokens::identity(&agent, scope).map_err(StoreError::Corrupt)?;
+        let identity =
+            tokens::identity(&agent, scope, project.as_deref()).map_err(StoreError::Corrupt)?;
         Ok(Some(identity))
     }
 }

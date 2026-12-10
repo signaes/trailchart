@@ -11,7 +11,7 @@ mod tokens;
 
 pub use error::StoreError;
 pub use store::{DEFAULT_PROJECT, Store};
-pub use tokens::{Scope, TokenIdentity, TokenRow, generate_token, hash_token};
+pub use tokens::{Scope, TokenIdentity, TokenRow, generate_token, handle, hash_token};
 
 // The read models are wire types: they are defined in `trailchart-protocol` and
 // re-exported here so existing call sites keep working.

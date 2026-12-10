@@ -374,13 +374,23 @@ pub enum TokenCmd {
         /// What the token may do.
         #[arg(long, value_enum, default_value_t = ScopeChoice::Agent)]
         scope: ScopeChoice,
+        /// Bind an agent token to one project (default: unbound, the whole board).
+        ///
+        /// A pinned session (`$TT_PROJECT`) narrows it too. Agent tokens only.
+        #[arg(long, value_name = "SLUG")]
+        project: Option<String>,
     },
-    /// Revoke every active token for an agent.
+    /// Revoke one token by handle, or every active token of an agent.
     Revoke {
-        /// Agent name.
-        agent: String,
+        /// Handle from `tt token ls`: the first 8 characters of the hash.
+        #[arg(long, value_name = "HANDLE", conflicts_with = "agent")]
+        id: Option<String>,
+        /// Agent name: revokes every active token it owns.
+        #[arg(long, value_name = "AGENT")]
+        agent: Option<String>,
     },
-    /// List tokens without their secrets.
+    /// List tokens by handle, without their secrets.
+    #[command(name = "ls", alias = "list")]
     List,
 }
 

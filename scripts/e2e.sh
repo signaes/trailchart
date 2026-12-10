@@ -141,6 +141,35 @@ set -e
     echo "the 404 message wraps itself again: $missing"; exit 1;
 }
 
+# A token can be bound to one project. A card elsewhere is refused (403), not
+# moved: binding is a wall, not a hint.
+bound=$(TT_SERVER= "$bin/tt" token add scout --project demo --db "$work/board.db" 2>/dev/null)
+[[ -n $bound ]] || { echo "could not mint a bound token"; exit 1; }
+expect_exit 0 env TT_TOKEN="$bound" "$bin/tt" --project demo add demo-2 --title "scouted"
+expect_exit 0 env TT_TOKEN="$bound" "$bin/tt" claim demo-2 --as scout
+expect_exit 7 env TT_TOKEN="$bound" "$bin/tt" claim lease-card --as scout
+expect_exit 7 env TT_TOKEN="$bound" "$bin/tt" show lease-card
+# The human spans every project by decision; the decision is in the card file.
+expect_exit 0 env TT_TOKEN="$human" "$bin/tt" show lease-card
+
+# A handle names one token. Revoking it leaves the agent's other token alive.
+before=$(env TT_TOKEN="$human" "$bin/tt" token ls | awk '$2=="hermes"{print $1}')
+fresh_token=$(env TT_TOKEN="$human" "$bin/tt" token add hermes 2>/dev/null)
+after=$(env TT_TOKEN="$human" "$bin/tt" token ls | awk '$2=="hermes"{print $1}')
+fresh=$(printf '%s\n' "$after" | grep -vxF "$before" | head -1)
+[[ -n $fresh ]] || { echo "token ls did not show the new handle"; exit 1; }
+expect_contains 'not a secret' env TT_TOKEN="$human" "$bin/tt" token ls
+expect_exit 0 env TT_TOKEN="$fresh_token" "$bin/tt" show e2e-card
+expect_exit 0 env TT_TOKEN="$human" "$bin/tt" token revoke --id "$fresh"
+expect_exit 6 env TT_TOKEN="$fresh_token" "$bin/tt" show e2e-card
+# The token minted at boot still authenticates: that is the point of a handle.
+expect_exit 0 env TT_TOKEN="$agent" "$bin/tt" show e2e-card
+# Revoking the same handle again is a no-op that still succeeds.
+expect_contains 'already revoked' env TT_TOKEN="$human" "$bin/tt" token revoke --id "$fresh"
+# Naming both targets, or none, is a usage error rather than a guess.
+expect_exit 1 env TT_TOKEN="$human" "$bin/tt" token revoke
+expect_exit 1 env TT_TOKEN="$human" "$bin/tt" token revoke --id "$fresh" --agent hermes
+
 # The board can live in a repository: export a numbered project, then check it.
 expect_exit 0 env TT_TOKEN="$human" "$bin/tt" project new e2e
 expect_exit 0 env TT_TOKEN="$human" "$bin/tt" --project e2e add e2e-0001 --title "first card"

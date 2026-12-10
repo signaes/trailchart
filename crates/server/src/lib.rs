@@ -1,6 +1,7 @@
 //! HTTP API for trailchart: the same state machine the CLI uses, reached over
 //! the network with bearer tokens.
 
+mod access;
 mod error;
 mod handlers;
 
@@ -67,7 +68,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/settle", post(handlers::settle))
         .route(
             "/api/v1/tokens",
-            get(handlers::list_tokens).post(handlers::add_token),
+            get(handlers::list_tokens)
+                .post(handlers::add_token)
+                .delete(handlers::revoke_one_token),
         )
         .route("/api/v1/tokens/{agent}", delete(handlers::revoke_token))
         .layer(tower_http::trace::TraceLayer::new_for_http())

@@ -344,6 +344,28 @@ front (Caddy, nginx). Tokens are stored as SHA-256, the plaintext is never
 persisted, and `human`-scope tokens are required for `verify`, `force-release`
 and token administration.
 
+A token also says *where* it may act. An agent token can be bound to one project:
+
+```sh
+tt token add scout --project demo      # acts on demo, and nowhere else
+tt token ls                            # handle, agent, scope, project, live/revoked
+tt token revoke --id 1a2b3c4d          # one row
+tt token revoke --agent scout          # every token that agent owns
+```
+
+The binding comes from `--project` on that command, or from `$TT_PROJECT` when a
+session pins one. The rule is a wall, not a hint: a bound agent token that touches
+a card in another project gets `403` naming both projects, and creating without
+`--project` lands in its own project rather than the default one. A human token
+cannot be bound at all. A **human token spans every
+project** — that is the decision recorded in `trailchart/trailchart/cards/trailchart-0003.md`.
+Tokens minted before the column existed are unbound and keep working unchanged.
+
+The `--id` is a handle: the first 8 hex characters of the hash. It names the row
+for `revoke` and authenticates nothing. An ambiguous prefix is refused with the
+number of matches instead of being guessed, and revoking the same handle twice is
+a no-op that still succeeds.
+
 The database carries its own schema version (`PRAGMA user_version`) and upgrades
 in place when a newer build opens it — no dump, no manual step. A database written
 by a *newer* build is refused with a message naming both versions instead of being

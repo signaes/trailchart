@@ -244,7 +244,7 @@ fn agents_cannot_accept_their_own_work() {
 #[test]
 fn tokens_authenticate_and_revoke() {
     let mut store = Store::open_in_memory().unwrap();
-    let token = store.add_token("hermes", Scope::Agent, T0).unwrap();
+    let token = store.add_token("hermes", Scope::Agent, None, T0).unwrap();
     assert!(token.starts_with("tt_"));
 
     let identity = store.authenticate(&token).unwrap().unwrap();
@@ -429,7 +429,7 @@ fn a_database_from_before_projects_upgrades_and_keeps_its_cards() {
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 3, "the upgrade was recorded");
+    assert_eq!(version, 4, "the upgrade was recorded");
 
     // The upgrade backfilled a creation record, so an old card's history starts
     // at the beginning too rather than at its first transition.

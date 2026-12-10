@@ -96,6 +96,7 @@ impl From<StoreError> for ApiError {
         match err {
             StoreError::NotFound(id) => Self::NotFound(format!("no card '{id}'")),
             StoreError::NoProject(slug) => Self::NotFound(format!("no project '{slug}'")),
+            StoreError::NoToken(handle) => Self::NotFound(format!("no token '{handle}'")),
             StoreError::Duplicate(what) => Self::Invalid(format!("{what} already exists")),
             StoreError::Conflict { expected, actual } => Self::Conflict { expected, actual },
             StoreError::Rejected(e) => Self::Rejected(e.to_string()),
