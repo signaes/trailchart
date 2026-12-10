@@ -42,6 +42,21 @@ dependency crossing a line fails the build instead of being noticed in review.
 what keeps the server movable to its own repository, and it is why the wire is
 defined once, in `protocol`, with a golden-JSON test per request.
 
+## Projects
+
+Every card belongs to exactly one project, named by a slug that also prefixes its
+card ids (`demo-0007`). Three rules hold the model together:
+
+- **A project must exist before a card lands in it.** An unknown slug is a 404
+  (`no project 'ghost'`), never an implicit create; a typo must not fork the
+  board.
+- **A card never moves between projects.** The id would lie about where the card
+  lives, and every file path derived from it would break.
+- **Projects are structural, so only a human may create one.** Agents create
+  cards; humans decide how the board is partitioned.
+
+`--project` narrows any read, and `TT_PROJECT` pins it for a session.
+
 ## Language rules
 
 - Identifiers, parameters, flags, file names and **code comments in English**.

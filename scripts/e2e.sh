@@ -110,4 +110,30 @@ expect_contains '"owner": null' "$bin/tt" show lease-card --json
 # A second run has nothing left to do, and says so instead of staying silent.
 [[ $("$bin/tt" settle) == "nothing to reclaim" ]] || { echo "settle with no lapsed leases should say 'nothing to reclaim'"; exit 1; }
 
+# Projects partition the board, and only a human may add one.
+expect_exit 0 env TT_TOKEN="$human" "$bin/tt" project new demo --title "Demo"
+expect_contains 'demo' "$bin/tt" project ls
+expect_exit 7 env TT_TOKEN="$agent" "$bin/tt" project new ghost
+expect_exit 0 env TT_TOKEN="$human" "$bin/tt" --project demo add demo-1 --title "inside demo"
+expect_contains '"project": "demo"' "$bin/tt" show demo-1 --json
+expect_contains '"project": "default"' "$bin/tt" show lease-card --json
+# Narrowing hides the other projects; leaving it out shows everything.
+set +e
+narrowed=$("$bin/tt" --project demo status --json)
+set -e
+[[ $narrowed == *demo-1* && $narrowed != *lease-card* ]] || {
+    echo "--project did not narrow the board: $narrowed"; exit 1;
+}
+# A project that does not exist is a typo, not a new project.
+expect_exit 3 "$bin/tt" --project ghost add ghost-1 --title "nowhere"
+# A missing card is named exactly once, not wrapped twice.
+set +e
+missing=$("$bin/tt" show does-not-exist 2>&1)
+got=$?
+set -e
+[[ $got -eq 3 ]] || { echo "expected exit 3 for a missing card, got $got"; exit 1; }
+[[ $missing == *"no card 'does-not-exist'" && $missing != *"no card 'no card"* ]] || {
+    echo "the 404 message wraps itself again: $missing"; exit 1;
+}
+
 echo "e2e ok"

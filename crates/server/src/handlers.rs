@@ -8,7 +8,9 @@ use axum::{
     http::{HeaderMap, header::AUTHORIZATION},
 };
 use trailchart_state::CardEvent;
-use trailchart_store::{Board, CardView, Outcome, Scope, TokenIdentity, TokenRow};
+use trailchart_store::{
+    Board, CardView, DEFAULT_PROJECT, Outcome, Project, Scope, TokenIdentity, TokenRow,
+};
 
 use crate::error::ApiError;
 use crate::{AppState, now};
@@ -39,19 +41,29 @@ fn require_human(identity: &TokenIdentity) -> Result<(), ApiError> {
     }
 }
 
+/// `?project=slug`: narrow a read to one project.
+fn project_of(params: &HashMap<String, String>) -> Option<&str> {
+    params
+        .get("project")
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|slug| !slug.is_empty())
+}
+
 /// Liveness probe, no token.
 pub async fn health() -> &'static str {
     "ok"
 }
 
-/// Every card, newest activity first.
+/// Every card, newest activity first, optionally for one project.
 pub async fn list_cards(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Vec<CardView>>, ApiError> {
     authenticate(&state, &headers)?;
     let store = state.lock();
-    Ok(Json(store.all()?))
+    Ok(Json(store.all(project_of(&params))?))
 }
 
 /// One card.
@@ -62,7 +74,10 @@ pub async fn get_card(
 ) -> Result<Json<CardView>, ApiError> {
     authenticate(&state, &headers)?;
     let store = state.lock();
-    store.get(&id)?.map(Json).ok_or(ApiError::NotFound(id))
+    store
+        .get(&id)?
+        .map(Json)
+        .ok_or_else(|| ApiError::NotFound(format!("no card '{id}'")))
 }
 
 /// Create a card.
@@ -73,8 +88,10 @@ pub async fn create_card(
 ) -> Result<Json<CardView>, ApiError> {
     authenticate(&state, &headers)?;
     let title = body.title.unwrap_or_else(|| body.id.clone());
+    let project = body.project.as_deref().unwrap_or(DEFAULT_PROJECT);
     let mut store = state.lock();
     Ok(Json(store.create(
+        project,
         &body.id,
         &title,
         body.body.as_deref(),
@@ -130,14 +147,51 @@ pub async fn apply_command(
     )?))
 }
 
-/// The board, bucketed for a human.
+/// The board, bucketed for a human, optionally for one project.
 pub async fn board(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Board>, ApiError> {
     authenticate(&state, &headers)?;
     let store = state.lock();
-    Ok(Json(store.board(now())?))
+    Ok(Json(store.board(project_of(&params), now())?))
+}
+
+/// The projects on this board, with card counts.
+pub async fn list_projects(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<Project>>, ApiError> {
+    authenticate(&state, &headers)?;
+    let store = state.lock();
+    Ok(Json(store.projects()?))
+}
+
+/// Body of `POST /api/v1/projects`.
+#[derive(Debug, serde::Deserialize)]
+pub struct NewProject {
+    /// Slug; becomes the prefix of its card ids.
+    pub slug: String,
+    /// Human-facing title.
+    #[serde(default)]
+    pub title: Option<String>,
+}
+
+/// Create a project. Structural change: humans only.
+pub async fn create_project(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<NewProject>,
+) -> Result<Json<Project>, ApiError> {
+    let identity = authenticate(&state, &headers)?;
+    require_human(&identity)?;
+    let mut store = state.lock();
+    Ok(Json(store.create_project(
+        &body.slug,
+        body.title.as_deref(),
+        now(),
+    )?))
 }
 
 /// Recent events.
@@ -157,14 +211,15 @@ pub async fn events(
     Ok(Json(store.events(card, limit)?))
 }
 
-/// Reclaim lapsed leases.
+/// Reclaim lapsed leases, optionally within one project.
 pub async fn settle(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Vec<CardEvent>>, ApiError> {
     authenticate(&state, &headers)?;
     let mut store = state.lock();
-    Ok(Json(store.settle(now())?))
+    Ok(Json(store.settle(project_of(&params), now())?))
 }
 
 /// Tokens, without their secrets.

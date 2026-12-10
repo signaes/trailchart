@@ -27,6 +27,16 @@ pub struct Cli {
     )]
     pub token: Option<String>,
 
+    /// Work in one project (default: every project, else $TT_PROJECT).
+    #[arg(
+        long,
+        short = 'p',
+        global = true,
+        env = "TT_PROJECT",
+        value_name = "SLUG"
+    )]
+    pub project: Option<String>,
+
     /// Machine-readable output.
     #[arg(long, global = true)]
     pub json: bool,
@@ -41,11 +51,33 @@ pub struct Cli {
     pub cmd: Cmd,
 }
 
+/// Project verbs.
+#[derive(Debug, Subcommand)]
+pub enum ProjectCmd {
+    /// Create a project.
+    New {
+        /// Slug; becomes the prefix of its card ids.
+        slug: String,
+        /// Human-facing title (defaults to the slug).
+        #[arg(long)]
+        title: Option<String>,
+    },
+    /// List projects and how many cards each holds.
+    Ls,
+}
+
 /// The verbs.
 #[derive(Debug, Subcommand)]
 pub enum Cmd {
     /// Create the database and schema.
     Init,
+
+    /// Manage projects: the partitions of the board.
+    Project {
+        /// What to do.
+        #[command(subcommand)]
+        cmd: ProjectCmd,
+    },
 
     /// Create a card in `idle`.
     Add {

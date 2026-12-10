@@ -59,6 +59,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/cards/{id}", get(handlers::get_card))
         .route("/api/v1/cards/{id}/commands", post(handlers::apply_command))
         .route("/api/v1/board", get(handlers::board))
+        .route(
+            "/api/v1/projects",
+            get(handlers::list_projects).post(handlers::create_project),
+        )
         .route("/api/v1/events", get(handlers::events))
         .route("/api/v1/settle", post(handlers::settle))
         .route(

@@ -16,6 +16,9 @@ pub struct CreateCard {
     /// Longer description.
     #[serde(default)]
     pub body: Option<String>,
+    /// Project the card belongs to; `default` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
 }
 
 /// Body of `POST /api/v1/cards/{id}/commands`.

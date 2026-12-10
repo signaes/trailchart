@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 
 use trailchart_state::{Actor, CardEvent, Command};
-use trailchart_store::{Board, CardView, Outcome, Scope, Store, TokenRow};
+use trailchart_store::{
+    Board, CardView, DEFAULT_PROJECT, Outcome, Project, Scope, Store, TokenRow,
+};
 
 use crate::backend::Backend;
 use crate::error::CliError;
@@ -13,16 +15,18 @@ use crate::util;
 pub struct Local {
     store: Store,
     path: PathBuf,
+    project: Option<String>,
     now: i64,
 }
 
 impl Local {
     /// Open (creating if needed) the database at `path`.
-    pub fn open(path: PathBuf) -> Result<Self, CliError> {
+    pub fn open(path: PathBuf, project: Option<String>) -> Result<Self, CliError> {
         let store = Store::open(&path)?;
         Ok(Self {
             store,
             path,
+            project,
             now: util::now(),
         })
     }
@@ -30,11 +34,30 @@ impl Local {
 
 impl Backend for Local {
     fn describe(&self) -> String {
-        format!("local database: {}", self.path.display())
+        match self.project() {
+            Some(project) => format!(
+                "local database: {} (project {project})",
+                self.path.display()
+            ),
+            None => format!("local database: {}", self.path.display()),
+        }
+    }
+
+    fn project(&self) -> Option<&str> {
+        self.project.as_deref()
     }
 
     fn create(&mut self, id: &str, title: &str, body: Option<&str>) -> Result<CardView, CliError> {
-        Ok(self.store.create(id, title, body, self.now)?)
+        let project = self.project.as_deref().unwrap_or(DEFAULT_PROJECT);
+        Ok(self.store.create(project, id, title, body, self.now)?)
+    }
+
+    fn projects(&mut self) -> Result<Vec<Project>, CliError> {
+        Ok(self.store.projects()?)
+    }
+
+    fn create_project(&mut self, slug: &str, title: Option<&str>) -> Result<Project, CliError> {
+        Ok(self.store.create_project(slug, title, self.now)?)
     }
 
     fn get(&mut self, id: &str) -> Result<Option<CardView>, CliError> {
@@ -42,11 +65,11 @@ impl Backend for Local {
     }
 
     fn all(&mut self) -> Result<Vec<CardView>, CliError> {
-        Ok(self.store.all()?)
+        Ok(self.store.all(self.project.as_deref())?)
     }
 
     fn board(&mut self) -> Result<Board, CliError> {
-        Ok(self.store.board(self.now)?)
+        Ok(self.store.board(self.project.as_deref(), self.now)?)
     }
 
     fn apply(
@@ -60,7 +83,7 @@ impl Backend for Local {
     }
 
     fn settle(&mut self) -> Result<Vec<CardEvent>, CliError> {
-        Ok(self.store.settle(self.now)?)
+        Ok(self.store.settle(self.project.as_deref(), self.now)?)
     }
 
     fn events(&mut self, card: Option<&str>, limit: u32) -> Result<Vec<CardEvent>, CliError> {

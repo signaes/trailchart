@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use trailchart_state::{Actor, BlockedOn, Command};
-use trailchart_store::{Scope, Store, StoreError};
+use trailchart_store::{DEFAULT_PROJECT, Scope, Store, StoreError};
 
 const T0: i64 = 1_700_000_000;
 
@@ -19,14 +19,16 @@ fn hermes() -> Actor {
 #[test]
 fn create_get_and_duplicate() {
     let mut store = Store::open_in_memory().unwrap();
-    let view = store.create("demo-1", "Fix rounding", None, T0).unwrap();
+    let view = store
+        .create(DEFAULT_PROJECT, "demo-1", "Fix rounding", None, T0)
+        .unwrap();
     assert_eq!(view.state, "idle");
     assert_eq!(view.version, 1);
     assert_eq!(store.get("demo-1").unwrap().unwrap().title, "Fix rounding");
     assert!(store.get("nope").unwrap().is_none());
 
-    match store.create("demo-1", "Again", None, T0) {
-        Err(StoreError::Duplicate(id)) => assert_eq!(id, "demo-1"),
+    match store.create(DEFAULT_PROJECT, "demo-1", "Again", None, T0) {
+        Err(StoreError::Duplicate(what)) => assert_eq!(what, "card 'demo-1'"),
         other => panic!("expected duplicate, got {other:?}"),
     }
 }
@@ -37,7 +39,13 @@ fn lifecycle_survives_reopen() {
     {
         let mut store = Store::open(&path).unwrap();
         store
-            .create("demo-1", "Fix rounding", Some("details"), T0)
+            .create(
+                DEFAULT_PROJECT,
+                "demo-1",
+                "Fix rounding",
+                Some("details"),
+                T0,
+            )
             .unwrap();
         let claim = store
             .apply("demo-1", &hermes(), &Command::claim(600, 1), "e1", T0)
@@ -71,7 +79,9 @@ fn lifecycle_survives_reopen() {
 #[test]
 fn stale_versions_are_refused() {
     let mut store = Store::open_in_memory().unwrap();
-    store.create("demo-1", "Fix rounding", None, T0).unwrap();
+    store
+        .create(DEFAULT_PROJECT, "demo-1", "Fix rounding", None, T0)
+        .unwrap();
     store
         .apply("demo-1", &hermes(), &Command::claim(600, 1), "e1", T0)
         .unwrap();
@@ -92,7 +102,9 @@ fn stale_versions_are_refused() {
 #[test]
 fn replaying_an_event_id_is_a_no_op() {
     let mut store = Store::open_in_memory().unwrap();
-    store.create("demo-1", "Fix rounding", None, T0).unwrap();
+    store
+        .create(DEFAULT_PROJECT, "demo-1", "Fix rounding", None, T0)
+        .unwrap();
 
     let first = store
         .apply(
@@ -123,13 +135,15 @@ fn replaying_an_event_id_is_a_no_op() {
 #[test]
 fn settle_reclaims_without_counting_an_attempt() {
     let mut store = Store::open_in_memory().unwrap();
-    store.create("demo-1", "Fix rounding", None, T0).unwrap();
+    store
+        .create(DEFAULT_PROJECT, "demo-1", "Fix rounding", None, T0)
+        .unwrap();
     store
         .apply("demo-1", &hermes(), &Command::claim(60, 1), "e1", T0)
         .unwrap();
 
-    assert!(store.settle(T0 + 59).unwrap().is_empty());
-    let events = store.settle(T0 + 60).unwrap();
+    assert!(store.settle(None, T0 + 59).unwrap().is_empty());
+    let events = store.settle(None, T0 + 60).unwrap();
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].kind.as_str(), "lease_expired");
     assert_eq!(events[0].actor, "system");
@@ -144,11 +158,21 @@ fn settle_reclaims_without_counting_an_attempt() {
 #[test]
 fn board_buckets_by_what_needs_attention() {
     let mut store = Store::open_in_memory().unwrap();
-    store.create("a-idle", "Idle one", None, T0).unwrap();
-    store.create("b-running", "Running", None, T0).unwrap();
-    store.create("c-blocked", "Blocked", None, T0).unwrap();
-    store.create("d-review", "Review", None, T0).unwrap();
-    store.create("e-done", "Done", None, T0).unwrap();
+    store
+        .create(DEFAULT_PROJECT, "a-idle", "Idle one", None, T0)
+        .unwrap();
+    store
+        .create(DEFAULT_PROJECT, "b-running", "Running", None, T0)
+        .unwrap();
+    store
+        .create(DEFAULT_PROJECT, "c-blocked", "Blocked", None, T0)
+        .unwrap();
+    store
+        .create(DEFAULT_PROJECT, "d-review", "Review", None, T0)
+        .unwrap();
+    store
+        .create(DEFAULT_PROJECT, "e-done", "Done", None, T0)
+        .unwrap();
 
     store
         .apply("b-running", &hermes(), &Command::claim(600, 1), "e1", T0)
@@ -178,7 +202,7 @@ fn board_buckets_by_what_needs_attention() {
         .apply("e-done", &Actor::Human, &Command::verify(3), "e7", T0)
         .unwrap();
 
-    let board = store.board(T0).unwrap();
+    let board = store.board(None, T0).unwrap();
     assert_eq!(board.needs_you.len(), 1);
     assert_eq!(board.needs_you[0].id, "c-blocked");
     assert_eq!(board.review.len(), 1);
@@ -188,7 +212,7 @@ fn board_buckets_by_what_needs_attention() {
     assert_eq!(board.done.len(), 1);
 
     // Late enough that the running claim looks abandoned.
-    let late = store.board(T0 + 601).unwrap();
+    let late = store.board(None, T0 + 601).unwrap();
     assert_eq!(late.off_trail.len(), 1);
     assert_eq!(late.off_trail[0].id, "b-running");
     assert!(late.in_progress.is_empty());
@@ -197,7 +221,9 @@ fn board_buckets_by_what_needs_attention() {
 #[test]
 fn agents_cannot_accept_their_own_work() {
     let mut store = Store::open_in_memory().unwrap();
-    store.create("demo-1", "Fix rounding", None, T0).unwrap();
+    store
+        .create(DEFAULT_PROJECT, "demo-1", "Fix rounding", None, T0)
+        .unwrap();
     store
         .apply("demo-1", &hermes(), &Command::claim(600, 1), "e1", T0)
         .unwrap();
@@ -236,7 +262,9 @@ fn tokens_authenticate_and_revoke() {
 #[test]
 fn events_come_back_newest_first() {
     let mut store = Store::open_in_memory().unwrap();
-    store.create("demo-1", "Fix rounding", None, T0).unwrap();
+    store
+        .create(DEFAULT_PROJECT, "demo-1", "Fix rounding", None, T0)
+        .unwrap();
     store
         .apply("demo-1", &hermes(), &Command::claim(600, 1), "e1", T0)
         .unwrap();
@@ -254,4 +282,109 @@ fn events_come_back_newest_first() {
     assert_eq!(events.len(), 2);
     assert_eq!(events[0].kind.as_str(), "released");
     assert_eq!(events[1].kind.as_str(), "claimed");
+}
+
+#[test]
+fn cards_land_in_their_project_and_reads_can_be_narrowed() {
+    let mut store = Store::open_in_memory().unwrap();
+    store.create_project("demo", Some("Demo"), T0).unwrap();
+    store.create("demo", "demo-1", "Ship it", None, T0).unwrap();
+    store
+        .create(DEFAULT_PROJECT, "misc-1", "Loose end", None, T0)
+        .unwrap();
+
+    assert_eq!(store.get("demo-1").unwrap().unwrap().project, "demo");
+    let narrowed: Vec<String> = store
+        .all(Some("demo"))
+        .unwrap()
+        .into_iter()
+        .map(|card| card.id)
+        .collect();
+    assert_eq!(narrowed, vec!["demo-1"]);
+    assert_eq!(store.all(None).unwrap().len(), 2);
+
+    let counts: Vec<(String, u32)> = store
+        .projects()
+        .unwrap()
+        .into_iter()
+        .map(|p| (p.slug, p.cards))
+        .collect();
+    assert_eq!(
+        counts,
+        vec![("default".to_owned(), 1), ("demo".to_owned(), 1)]
+    );
+}
+
+#[test]
+fn a_card_cannot_land_in_a_project_that_does_not_exist() {
+    let mut store = Store::open_in_memory().unwrap();
+    let err = store.create("nope", "x-1", "Title", None, T0).unwrap_err();
+    assert_eq!(err.to_string(), "no project 'nope'");
+    // A typo must not fork the board.
+    assert!(store.projects().unwrap().iter().all(|p| p.slug != "nope"));
+}
+
+#[test]
+fn project_names_follow_card_id_rules_and_are_unique() {
+    let mut store = Store::open_in_memory().unwrap();
+    assert!(store.create_project("Not A Slug", None, T0).is_err());
+    store.create_project("demo", None, T0).unwrap();
+    let err = store.create_project("demo", None, T0).unwrap_err();
+    assert_eq!(err.to_string(), "project 'demo' already exists");
+}
+
+#[test]
+fn settle_only_touches_the_project_it_is_given() {
+    let mut store = Store::open_in_memory().unwrap();
+    store.create_project("demo", None, T0).unwrap();
+    store.create("demo", "demo-1", "One", None, T0).unwrap();
+    store
+        .create(DEFAULT_PROJECT, "misc-1", "Two", None, T0)
+        .unwrap();
+    for id in ["demo-1", "misc-1"] {
+        store
+            .apply(id, &hermes(), &Command::claim(600, 1), id, T0)
+            .unwrap();
+    }
+
+    let settled = store.settle(Some("demo"), T0 + 601).unwrap();
+    assert_eq!(settled.len(), 1);
+    assert_eq!(settled[0].card.as_str(), "demo-1");
+    assert_eq!(store.get("demo-1").unwrap().unwrap().state, "idle");
+    assert_eq!(
+        store.get("misc-1").unwrap().unwrap().state,
+        "in_progress",
+        "the other project keeps its claim"
+    );
+}
+
+#[test]
+fn a_database_from_before_projects_upgrades_and_keeps_its_cards() {
+    let path = temp_db();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    {
+        // A board exactly as the previous build left it: schema applied, one
+        // card, schema version 1.
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(include_str!("../src/schema.sql"))
+            .unwrap();
+        conn.execute(
+            "INSERT INTO cards (id, title, state, attempts, reopens, version, created_at, updated_at)
+             VALUES ('old-1', 'Old card', 'idle', 0, 0, 1, ?1, ?1)",
+            [T0],
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+    }
+
+    let store = Store::open(&path).unwrap();
+    let card = store.get("old-1").unwrap().expect("the card survived");
+    assert_eq!(card.project, DEFAULT_PROJECT);
+    assert_eq!(store.projects().unwrap().len(), 1);
+
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 2, "the upgrade was recorded");
 }

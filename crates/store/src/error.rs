@@ -9,7 +9,10 @@ use trailchart_state::TransitionError;
 pub enum StoreError {
     /// No card with that id.
     NotFound(String),
-    /// A card with that id already exists.
+    /// No project with that slug.
+    NoProject(String),
+    /// Something with that name already exists; carries `card 'x'` or
+    /// `project 'x'`.
     Duplicate(String),
     /// The caller's version was stale.
     Conflict {
@@ -34,7 +37,8 @@ impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotFound(id) => write!(f, "no card '{id}'"),
-            Self::Duplicate(id) => write!(f, "card '{id}' already exists"),
+            Self::NoProject(slug) => write!(f, "no project '{slug}'"),
+            Self::Duplicate(what) => write!(f, "{what} already exists"),
             Self::Conflict { expected, actual } => write!(
                 f,
                 "card moved since you read it (you had version {expected}, it is {actual}); re-read and retry"

@@ -8,6 +8,8 @@ use trailchart_state::{Card, CardEvent};
 pub struct CardView {
     /// Card identity.
     pub id: String,
+    /// The project this card belongs to.
+    pub project: String,
     /// Short summary, chosen when the card was created.
     pub title: String,
     /// Optional longer description.
@@ -39,10 +41,11 @@ pub struct CardView {
 }
 
 impl CardView {
-    /// Build a view from the domain card and its description.
-    pub fn new(card: &Card, title: String, body: Option<String>) -> Self {
+    /// Build a view from the domain card, its project and its description.
+    pub fn new(card: &Card, project: String, title: String, body: Option<String>) -> Self {
         Self {
             id: card.id.to_string(),
+            project,
             title,
             body,
             state: card.state.as_str().to_owned(),
@@ -75,6 +78,17 @@ impl CardView {
     pub fn awaits_verification(&self) -> bool {
         self.state == "done" && self.verified_at.is_none()
     }
+}
+
+/// A project: cards belong to exactly one, and a repository may host several.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Project {
+    /// Stable name, used in card ids and in the directory under `trailchart/`.
+    pub slug: String,
+    /// Human-facing name.
+    pub title: String,
+    /// Cards that belong to it.
+    pub cards: u32,
 }
 
 /// The board, as the human wants to read it: what needs attention first.

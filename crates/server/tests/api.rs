@@ -469,3 +469,118 @@ async fn a_human_can_close_work_they_did_themselves() {
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{again}");
 }
+
+#[tokio::test]
+async fn only_a_human_can_create_a_project() {
+    let (app, agent, human) = fixture();
+    let body = json!({ "slug": "demo" });
+    let (status, _) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/projects",
+        Some(&agent),
+        Some(body.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, project) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/projects",
+        Some(&human),
+        Some(json!({ "slug": "demo", "title": "Demo" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(project["slug"], "demo");
+    assert_eq!(project["cards"], 0);
+
+    let (status, duplicate) = call(app, "POST", "/api/v1/projects", Some(&human), Some(body)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{duplicate}");
+}
+
+#[tokio::test]
+async fn a_card_names_its_project_and_reads_can_be_narrowed() {
+    let (app, _, human) = fixture();
+    call(
+        app.clone(),
+        "POST",
+        "/api/v1/projects",
+        Some(&human),
+        Some(json!({ "slug": "demo" })),
+    )
+    .await;
+
+    let (status, card) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards",
+        Some(&human),
+        Some(json!({ "id": "demo-1", "project": "demo" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(card["project"], "demo");
+
+    let (_, loose) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards",
+        Some(&human),
+        Some(json!({ "id": "misc-1" })),
+    )
+    .await;
+    assert_eq!(
+        loose["project"], "default",
+        "no project means the default one"
+    );
+
+    let (status, narrowed) = call(
+        app.clone(),
+        "GET",
+        "/api/v1/cards?project=demo",
+        Some(&human),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(narrowed.as_array().unwrap().len(), 1);
+    assert_eq!(narrowed[0]["id"], "demo-1");
+
+    let (_, everything) = call(app.clone(), "GET", "/api/v1/cards", Some(&human), None).await;
+    assert_eq!(everything.as_array().unwrap().len(), 2);
+
+    let (_, board) = call(app, "GET", "/api/v1/board?project=demo", Some(&human), None).await;
+    assert_eq!(board["idle"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_missing_card_is_named_once() {
+    let (app, _, human) = fixture();
+    let (status, body) = call(
+        app,
+        "GET",
+        "/api/v1/cards/does-not-exist",
+        Some(&human),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["message"], "no card 'does-not-exist'");
+}
+
+#[tokio::test]
+async fn an_unknown_project_is_a_404_naming_the_project() {
+    let (app, _, human) = fixture();
+    let (status, body) = call(
+        app,
+        "POST",
+        "/api/v1/cards",
+        Some(&human),
+        Some(json!({ "id": "x-1", "project": "ghost" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["message"], "no project 'ghost'");
+}

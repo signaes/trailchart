@@ -70,7 +70,7 @@ impl IntoResponse for ApiError {
             message: match &self {
                 Self::Unauthorized => "missing, unknown or revoked token".to_owned(),
                 Self::Forbidden(why) => why.clone(),
-                Self::NotFound(id) => format!("no card '{id}'"),
+                Self::NotFound(message) => message.clone(),
                 Self::Conflict { expected, actual } => format!(
                     "card moved since you read it (you had version {expected}, it is {actual})"
                 ),
@@ -94,8 +94,9 @@ impl IntoResponse for ApiError {
 impl From<StoreError> for ApiError {
     fn from(err: StoreError) -> Self {
         match err {
-            StoreError::NotFound(id) => Self::NotFound(id),
-            StoreError::Duplicate(id) => Self::Invalid(format!("card '{id}' already exists")),
+            StoreError::NotFound(id) => Self::NotFound(format!("no card '{id}'")),
+            StoreError::NoProject(slug) => Self::NotFound(format!("no project '{slug}'")),
+            StoreError::Duplicate(what) => Self::Invalid(format!("{what} already exists")),
             StoreError::Conflict { expected, actual } => Self::Conflict { expected, actual },
             StoreError::Rejected(e) => Self::Rejected(e.to_string()),
             StoreError::Invalid(message) => Self::Invalid(message),

@@ -100,6 +100,22 @@ ln -sf trailchart ~/.local/bin/tt
 tt init                      # creates ~/.local/share/trailchart/trailchart.db
 ```
 
+## Projects
+
+The board is partitioned. Every card belongs to exactly one project, and the
+default one (`default`) holds everything created before projects existed.
+
+```sh
+tt project new demo --title "Demo"     # humans only; the slug prefixes its card ids
+tt project ls                          # slug, card count, title
+tt --project demo status               # narrow any read
+TT_PROJECT=demo tt claim demo-0007     # or pin it for a session
+```
+
+An unknown project is an error (`no project 'ghost'`, exit 3), never created on
+the fly: a typo must not fork the board. Card ids stay globally unique, so a
+repository can namespace its cards by prefixing them with the project slug.
+
 ## Crates
 
 | Crate | Owns | May depend on |

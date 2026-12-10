@@ -16,7 +16,7 @@ use clap::Parser;
 use serde::Serialize;
 use serde_json::json;
 
-use args::{BlockReason, Cli, Cmd, ScopeChoice, TokenCmd};
+use args::{BlockReason, Cli, Cmd, ProjectCmd, ScopeChoice, TokenCmd};
 use backend::{Backend, Local, Remote};
 use error::CliError;
 use trailchart_state::{Actor, BlockedOn, CardId, CardState, Command};
@@ -72,9 +72,9 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                 .ok_or_else(|| {
                     CliError::Invalid("server mode needs --token or TT_TOKEN".to_owned())
                 })?;
-            Box::new(Remote::new(base.to_owned(), token)?)
+            Box::new(Remote::new(base.to_owned(), token, cli.project.clone())?)
         }
-        None => Box::new(Local::open(db.clone())?),
+        None => Box::new(Local::open(db.clone(), cli.project.clone())?),
     };
     let now = util::now();
     // A caller may pin the idempotency key; otherwise every invocation gets one.
@@ -89,6 +89,19 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                 println!("{}", db.display());
             }
         }
+
+        Cmd::Project { cmd } => match cmd {
+            ProjectCmd::New { slug, title } => {
+                let project = backend.create_project(&slug, title.as_deref())?;
+                emit(json, &project, || {
+                    format!("project '{}' created", project.slug)
+                })?;
+            }
+            ProjectCmd::Ls => {
+                let list = backend.projects()?;
+                emit(json, &list, || render::projects(&list))?;
+            }
+        },
 
         Cmd::Add { id, title, body } => {
             let title = title.unwrap_or_else(|| id.clone());
@@ -291,7 +304,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         Cmd::Show { id, events } => {
             let card = backend
                 .get(&id)?
-                .ok_or_else(|| CliError::NotFound(id.clone()))?;
+                .ok_or_else(|| CliError::NotFound(format!("no card '{id}'")))?;
             let history = backend.events(Some(&id), events)?;
             if json {
                 println!(
@@ -401,7 +414,7 @@ fn expected_version(
     backend
         .get(id)?
         .map(|card| card.version)
-        .ok_or_else(|| CliError::NotFound(id.to_owned()))
+        .ok_or_else(|| CliError::NotFound(format!("no card '{id}'")))
 }
 
 fn emit<T: Serialize>(

@@ -13,10 +13,16 @@ use trailchart_state::{
 };
 
 use crate::error::{StoreError, classify};
+use crate::migrations;
 use crate::tokens::{self, Scope, TokenIdentity, TokenRow};
-use trailchart_protocol::{Board, CardView, Outcome};
+use trailchart_protocol::{Board, CardView, Outcome, Project};
 
-const SCHEMA: &str = include_str!("schema.sql");
+/// Where cards land when the caller does not name a project.
+pub const DEFAULT_PROJECT: &str = "default";
+
+/// Every card read joins its project, so a view can name it.
+const CARD_SELECT: &str = "SELECT c.*, p.slug AS project \
+                          FROM cards c JOIN projects p ON p.id = c.project_id";
 
 /// The database handle.
 pub struct Store {
@@ -51,27 +57,33 @@ impl Store {
              PRAGMA busy_timeout=5000;
              PRAGMA foreign_keys=ON;",
         )?;
-        conn.execute_batch(SCHEMA)?;
+        migrations::apply(&conn)?;
         Ok(Self { conn })
     }
 
-    /// Create a card in `idle`. Titles are required; bodies are not.
+    /// Create a card in `idle`, in an existing project.
+    ///
+    /// Titles are required; bodies are not. An unknown project is an error, not
+    /// an invitation to create one: a typo must not fork the board.
     pub fn create(
         &mut self,
+        project: &str,
         id: &str,
         title: &str,
         body: Option<&str>,
         now: i64,
     ) -> Result<CardView, StoreError> {
         let card_id = parse_card_id(id)?;
+        let project_id = self.project_id(project)?;
         let title = title.trim();
         if title.is_empty() {
             return Err(StoreError::Invalid("a card needs a title".to_owned()));
         }
         let card = Card::new(card_id, now);
         let result = self.conn.execute(
-            "INSERT INTO cards (id, title, body, state, attempts, reopens, version, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, 0, 0, ?5, ?6, ?7)",
+            "INSERT INTO cards (id, title, body, state, attempts, reopens, version,
+                                created_at, updated_at, project_id)
+             VALUES (?1, ?2, ?3, ?4, 0, 0, ?5, ?6, ?7, ?8)",
             params![
                 card.id.as_str(),
                 title,
@@ -79,16 +91,20 @@ impl Store {
                 card.state.as_str(),
                 card.version as i64,
                 card.created_at,
-                card.updated_at
+                card.updated_at,
+                project_id
             ],
         );
         match result {
             Ok(_) => Ok(CardView::new(
                 &card,
+                project.to_owned(),
                 title.to_owned(),
                 body.map(str::to_owned),
             )),
-            Err(e) if is_constraint(&e) => Err(StoreError::Duplicate(card.id.to_string())),
+            Err(e) if is_constraint(&e) => {
+                Err(StoreError::Duplicate(format!("card '{}'", card.id)))
+            }
             Err(e) => Err(e.into()),
         }
     }
@@ -101,12 +117,13 @@ impl Store {
         }
     }
 
-    /// Every card, newest activity first.
-    pub fn all(&self) -> Result<Vec<CardView>, StoreError> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT * FROM cards ORDER BY updated_at DESC, id")?;
-        let rows = stmt.query_map([], raw_from_row)?;
+    /// Every card, or every card in one project, newest activity first.
+    pub fn all(&self, project: Option<&str>) -> Result<Vec<CardView>, StoreError> {
+        let sql = format!(
+            "{CARD_SELECT} WHERE (?1 IS NULL OR p.slug = ?1) ORDER BY c.updated_at DESC, c.id"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([project], raw_from_row)?;
         let mut views = Vec::new();
         for row in rows {
             views.push(row?.to_view()?);
@@ -115,8 +132,73 @@ impl Store {
     }
 
     /// The board, bucketed for a human. Reads only; does not reclaim leases.
-    pub fn board(&self, now: i64) -> Result<Board, StoreError> {
-        Ok(Board::sort(self.all()?, now))
+    pub fn board(&self, project: Option<&str>, now: i64) -> Result<Board, StoreError> {
+        Ok(Board::sort(self.all(project)?, now))
+    }
+
+    /// The projects on this board, with how many cards each holds.
+    pub fn projects(&self) -> Result<Vec<Project>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT p.slug, p.title, COUNT(c.id)
+             FROM projects p LEFT JOIN cards c ON c.project_id = p.id
+             GROUP BY p.id ORDER BY p.slug",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let cards: i64 = row.get(2)?;
+            Ok(Project {
+                slug: row.get(0)?,
+                title: row.get(1)?,
+                cards: u32::try_from(cards).unwrap_or(u32::MAX),
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Add a project. Names become part of card ids, so they follow the same
+    /// rules as card ids, and must be unique.
+    pub fn create_project(
+        &mut self,
+        slug: &str,
+        title: Option<&str>,
+        now: i64,
+    ) -> Result<Project, StoreError> {
+        let slug = slug.trim();
+        parse_card_id(slug).map_err(|_| {
+            StoreError::Invalid(format!(
+                "project name '{slug}' must be lowercase letters, digits or dashes"
+            ))
+        })?;
+        let title = title
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .unwrap_or(slug);
+        let result = self.conn.execute(
+            "INSERT INTO projects (slug, title, created_at) VALUES (?1, ?2, ?3)",
+            params![slug, title, now],
+        );
+        match result {
+            Ok(_) => Ok(Project {
+                slug: slug.to_owned(),
+                title: title.to_owned(),
+                cards: 0,
+            }),
+            Err(e) if is_constraint(&e) => Err(StoreError::Duplicate(format!("project '{slug}'"))),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Resolve a project slug to its row id.
+    pub fn project_id(&self, slug: &str) -> Result<i64, StoreError> {
+        self.conn
+            .query_row("SELECT id FROM projects WHERE slug=?1", [slug], |row| {
+                row.get(0)
+            })
+            .optional()?
+            .ok_or_else(|| StoreError::NoProject(slug.to_owned()))
     }
 
     /// Apply one command inside a transaction.
@@ -183,7 +265,12 @@ impl Store {
         tx.commit()?;
 
         Ok(Outcome {
-            card: CardView::new(next, raw.title.clone(), raw.body.clone()),
+            card: CardView::new(
+                next,
+                raw.project.clone(),
+                raw.title.clone(),
+                raw.body.clone(),
+            ),
             event: transition.event,
             replayed: false,
         })
@@ -193,14 +280,20 @@ impl Store {
     ///
     /// Called by the claiming path, never by the board view: seeing an
     /// off-trail card is information, not a reason to take it away.
-    pub fn settle(&mut self, now: i64) -> Result<Vec<CardEvent>, StoreError> {
+    pub fn settle(
+        &mut self,
+        project: Option<&str>,
+        now: i64,
+    ) -> Result<Vec<CardEvent>, StoreError> {
         let tx = self.conn.transaction()?;
         let raws = {
-            let mut stmt = tx.prepare(
-                "SELECT * FROM cards
-                 WHERE state='in_progress' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?1",
-            )?;
-            let rows = stmt.query_map([now], raw_from_row)?;
+            let sql = format!(
+                "{CARD_SELECT}
+                 WHERE c.state='in_progress' AND c.lease_expires_at IS NOT NULL
+                   AND c.lease_expires_at <= ?1 AND (?2 IS NULL OR p.slug = ?2)"
+            );
+            let mut stmt = tx.prepare(&sql)?;
+            let rows = stmt.query_map(params![now, project], raw_from_row)?;
             let mut collected = Vec::new();
             for row in rows {
                 collected.push(row?);
@@ -322,6 +415,7 @@ impl Store {
 /// A row, before its strings are validated into domain types.
 struct RawCard {
     id: String,
+    project: String,
     title: String,
     body: Option<String>,
     state: String,
@@ -378,6 +472,7 @@ impl RawCard {
     fn to_view(&self) -> Result<CardView, StoreError> {
         Ok(CardView::new(
             &self.to_card()?,
+            self.project.clone(),
             self.title.clone(),
             self.body.clone(),
         ))
@@ -415,6 +510,7 @@ impl RawEvent {
 fn raw_from_row(row: &Row<'_>) -> rusqlite::Result<RawCard> {
     Ok(RawCard {
         id: row.get("id")?,
+        project: row.get("project")?,
         title: row.get("title")?,
         body: row.get("body")?,
         state: row.get("state")?,
@@ -447,7 +543,7 @@ fn raw_event_from_row(row: &Row<'_>) -> rusqlite::Result<RawEvent> {
 
 fn load_raw(conn: &Connection, id: &str) -> Result<Option<RawCard>, StoreError> {
     Ok(conn
-        .query_row("SELECT * FROM cards WHERE id=?1", [id], raw_from_row)
+        .query_row(&format!("{CARD_SELECT} WHERE c.id=?1"), [id], raw_from_row)
         .optional()?)
 }
 

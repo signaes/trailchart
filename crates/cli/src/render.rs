@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use trailchart_state::CardEvent;
-use trailchart_store::{Board, CardView, Outcome, TokenRow};
+use trailchart_store::{Board, CardView, Outcome, Project, TokenRow};
 
 use crate::util;
 
@@ -15,6 +15,7 @@ const OWNER: usize = 10;
 pub fn card(view: &CardView, now: i64) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "{}  {}  v{}", view.id, view.state, view.version);
+    let _ = writeln!(out, "project {}", view.project);
     let _ = writeln!(out, "title   {}", view.title);
     if let Some(body) = &view.body {
         let _ = writeln!(out, "body    {body}");
@@ -53,6 +54,23 @@ pub fn list(views: &[CardView], now: i64) -> String {
             view.owner.as_deref().unwrap_or("-"),
             util::age(view.updated_at, now),
             view.title
+        );
+    }
+    out.trim_end().to_owned()
+}
+
+/// One line per project, with how many cards it holds.
+pub fn projects(list: &[Project]) -> String {
+    if list.is_empty() {
+        return "no projects".to_owned();
+    }
+    let width = list.iter().map(|p| p.slug.len()).max().unwrap_or(0);
+    let mut out = String::new();
+    for project in list {
+        let _ = writeln!(
+            out,
+            "{:<width$}  {:>3}  {}",
+            project.slug, project.cards, project.title
         );
     }
     out.trim_end().to_owned()

@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use trailchart_protocol::{CommandRequest, CreateCard};
 use trailchart_state::{Actor, CardEvent, Command};
-use trailchart_store::{Board, CardView, Outcome, Scope, TokenRow};
+use trailchart_store::{Board, CardView, Outcome, Project, Scope, TokenRow};
 
 use crate::backend::Backend;
 use crate::error::CliError;
@@ -12,12 +12,13 @@ use crate::error::CliError;
 pub struct Remote {
     base: String,
     token: String,
+    project: Option<String>,
     http: reqwest::blocking::Client,
 }
 
 impl Remote {
     /// Build a client for `base`, authenticating with `token`.
-    pub fn new(base: String, token: String) -> Result<Self, CliError> {
+    pub fn new(base: String, token: String, project: Option<String>) -> Result<Self, CliError> {
         let http = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(20))
             .user_agent(concat!("trailchart/", env!("CARGO_PKG_VERSION")))
@@ -26,6 +27,7 @@ impl Remote {
         Ok(Self {
             base: base.trim_end_matches('/').to_owned(),
             token,
+            project,
             http,
         })
     }
@@ -75,6 +77,14 @@ impl Remote {
         self.send_as(method, path, body, None)
     }
 
+    /// Add the project filter to a read path, when one is set.
+    fn query(&self, path: &str) -> String {
+        match &self.project {
+            Some(project) => format!("{path}?project={project}"),
+            None => path.to_owned(),
+        }
+    }
+
     fn read<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, CliError> {
         serde_json::from_value(value)
             .map_err(|e| CliError::Transport(format!("unexpected response shape: {e}")))
@@ -121,7 +131,14 @@ pub fn command_body(command: &Command, event_id: &str) -> Value {
 
 impl Backend for Remote {
     fn describe(&self) -> String {
-        format!("server: {}", self.base)
+        match self.project() {
+            Some(project) => format!("server: {} (project {project})", self.base),
+            None => format!("server: {}", self.base),
+        }
+    }
+
+    fn project(&self) -> Option<&str> {
+        self.project.as_deref()
     }
 
     fn create(&mut self, id: &str, title: &str, body: Option<&str>) -> Result<CardView, CliError> {
@@ -129,6 +146,7 @@ impl Backend for Remote {
             id: id.to_owned(),
             title: Some(title.to_owned()),
             body: body.map(str::to_owned),
+            project: self.project.clone(),
         };
         let body = serde_json::to_value(card)
             .map_err(|e| CliError::Transport(format!("could not encode the card: {e}")))?;
@@ -143,12 +161,21 @@ impl Backend for Remote {
         }
     }
 
+    fn projects(&mut self) -> Result<Vec<Project>, CliError> {
+        Self::read(self.send("GET", "/api/v1/projects", None)?)
+    }
+
+    fn create_project(&mut self, slug: &str, title: Option<&str>) -> Result<Project, CliError> {
+        let body = json!({ "slug": slug, "title": title });
+        Self::read(self.send("POST", "/api/v1/projects", Some(body))?)
+    }
+
     fn all(&mut self) -> Result<Vec<CardView>, CliError> {
-        Self::read(self.send("GET", "/api/v1/cards", None)?)
+        Self::read(self.send("GET", &self.query("/api/v1/cards"), None)?)
     }
 
     fn board(&mut self) -> Result<Board, CliError> {
-        Self::read(self.send("GET", "/api/v1/board", None)?)
+        Self::read(self.send("GET", &self.query("/api/v1/board"), None)?)
     }
 
     fn apply(
@@ -164,7 +191,7 @@ impl Backend for Remote {
     }
 
     fn settle(&mut self) -> Result<Vec<CardEvent>, CliError> {
-        Self::read(self.send("POST", "/api/v1/settle", None)?)
+        Self::read(self.send("POST", &self.query("/api/v1/settle"), None)?)
     }
 
     fn events(&mut self, card: Option<&str>, limit: u32) -> Result<Vec<CardEvent>, CliError> {

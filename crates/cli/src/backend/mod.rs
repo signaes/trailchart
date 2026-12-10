@@ -7,7 +7,7 @@ pub use local::Local;
 pub use remote::Remote;
 
 use trailchart_state::{Actor, CardEvent, Command};
-use trailchart_store::{Board, CardView, Outcome, Scope, TokenRow};
+use trailchart_store::{Board, CardView, Outcome, Project, Scope, TokenRow};
 
 use crate::error::CliError;
 
@@ -16,8 +16,17 @@ pub trait Backend {
     /// Human-readable description of the resolved target, for `doctor`.
     fn describe(&self) -> String;
 
+    /// The project this backend works in, when the caller narrowed the board.
+    fn project(&self) -> Option<&str>;
+
     /// Create a card in `idle`.
     fn create(&mut self, id: &str, title: &str, body: Option<&str>) -> Result<CardView, CliError>;
+
+    /// Every project, with card counts.
+    fn projects(&mut self) -> Result<Vec<Project>, CliError>;
+
+    /// Create a project.
+    fn create_project(&mut self, slug: &str, title: Option<&str>) -> Result<Project, CliError>;
 
     /// One card, or `None`.
     fn get(&mut self, id: &str) -> Result<Option<CardView>, CliError>;

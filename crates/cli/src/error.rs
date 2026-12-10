@@ -49,7 +49,7 @@ impl CliError {
 impl fmt::Display for CliError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotFound(id) => write!(f, "no card '{id}'"),
+            Self::NotFound(message) => f.write_str(message),
             Self::Conflict { expected, actual } => write!(
                 f,
                 "card moved since you read it (you had version {expected}, it is {actual}); re-read and retry"
@@ -69,7 +69,8 @@ impl std::error::Error for CliError {}
 impl From<StoreError> for CliError {
     fn from(err: StoreError) -> Self {
         match err {
-            StoreError::NotFound(id) => Self::NotFound(id),
+            StoreError::NotFound(id) => Self::NotFound(format!("no card '{id}'")),
+            StoreError::NoProject(slug) => Self::NotFound(format!("no project '{slug}'")),
             StoreError::Duplicate(id) => Self::Invalid(format!("card '{id}' already exists")),
             StoreError::Conflict { expected, actual } => Self::Conflict { expected, actual },
             StoreError::Rejected(e) => Self::Rejected(e.to_string()),

@@ -11,4 +11,4 @@ mod view;
 
 pub use command::{CommandRequest, CreateCard, RequestError, ValidatedCommand};
 pub use error::ErrorBody;
-pub use view::{Board, CardView, Outcome};
+pub use view::{Board, CardView, Outcome, Project};
