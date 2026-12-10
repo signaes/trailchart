@@ -26,6 +26,22 @@ contract for any agent working in this repo.
    prompt templates, alerting) belongs in an adapter or plugin that lives
    elsewhere. A card carries an agent's *name*, never its harness.
 
+## Layout
+
+| Crate | Owns | May depend on |
+|---|---|---|
+| `trailchart-state` | the card, the commands, the transitions | nothing in this repo |
+| `trailchart-protocol` | the wire: requests, read models, the error body | `state` |
+| `trailchart-store` | SQLite: cards, events, tokens | `state`, `protocol` |
+| `trailchart-cli` | `tt` | `state`, `protocol`, `store` |
+| `trailchart-server` | `trailchartd` | `state`, `protocol`, `store` |
+
+`scripts/check-boundary.sh` enforces this and runs inside the gate, so a
+dependency crossing a line fails the build instead of being noticed in review.
+`cli` and `server` are siblings: never let one import the other. That seam is
+what keeps the server movable to its own repository, and it is why the wire is
+defined once, in `protocol`, with a golden-JSON test per request.
+
 ## Language rules
 
 - Identifiers, parameters, flags, file names and **code comments in English**.
@@ -35,8 +51,9 @@ contract for any agent working in this repo.
 
 ## Working style
 
-- Run `just check` before claiming anything is done (fmt + clippy -D warnings +
-  tests).
+- Run `./scripts/check.sh` (`just check` calls it) before claiming anything is
+  done: layering, fmt, clippy `-D warnings`, tests. CI runs the same script, so
+  green here is green there.
 - Tests come with the code, in the same commit. A transition without a rejected
   case in the table is untested.
 - Prefer small files (~100 lines is the target, not a hard gate). Split by
