@@ -12,7 +12,9 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 src_dir=trailchart-src
 
 echo "== syncing source to $host =="
-rsync -az --delete --exclude target --exclude .git "$root"/ "$host:$src_dir/"
+# --checksum, not mtime: a file edited within the same second as the last
+# remote build would otherwise be skipped by cargo's freshness check.
+rsync -azc --delete --exclude target --exclude .git "$root"/ "$host:$src_dir/"
 
 echo "== building and installing on $host =="
 ssh "$host" '
