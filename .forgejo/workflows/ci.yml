@@ -1,0 +1,40 @@
+name: ci
+
+# The gate is the same one a human runs: fmt, clippy -D warnings, the test
+# suites, and the end-to-end script that starts a real server and drives the
+# real CLI. Anything green locally with `just check && just e2e` is green here.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The runner image has no Rust and no C toolchain, and rusqlite is built
+      # from source, so both are installed here. No cache server on this host,
+      # so every run compiles from scratch (a few minutes on one CPU).
+      - name: Toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential curl
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain 1.99.1
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" component add rustfmt clippy
+          "$HOME/.cargo/bin/rustc" --version
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace
+
+      - name: End to end
+        run: ./scripts/e2e.sh

@@ -59,6 +59,14 @@ pub enum Command {
         /// Version the caller observed.
         expected_version: u64,
     },
+    /// `in_progress -> in_progress`. The owner pushes its own lease out; the
+    /// state, the owner and the attempt counter do not change.
+    Renew {
+        /// New lease length, measured from `now`.
+        lease: LeaseSecs,
+        /// Version the caller observed.
+        expected_version: u64,
+    },
     /// `in_progress -> idle`. Hands the card back to the pool.
     Release {
         /// Why, for the event log.
@@ -112,8 +120,9 @@ pub enum Command {
 
 impl Command {
     /// Command names, in CLI order.
-    pub const ALL_NAMES: [&'static str; 8] = [
+    pub const ALL_NAMES: [&'static str; 9] = [
         "claim",
+        "renew",
         "release",
         "block",
         "unblock",
@@ -127,6 +136,7 @@ impl Command {
     pub fn name(&self) -> &'static str {
         match self {
             Self::Claim { .. } => "claim",
+            Self::Renew { .. } => "renew",
             Self::Release { .. } => "release",
             Self::Block { .. } => "block",
             Self::Unblock { .. } => "unblock",
@@ -141,6 +151,9 @@ impl Command {
     pub fn expected_version(&self) -> u64 {
         match self {
             Self::Claim {
+                expected_version, ..
+            }
+            | Self::Renew {
                 expected_version, ..
             }
             | Self::Release {
@@ -166,6 +179,14 @@ impl Command {
     /// `claim` with a lease.
     pub fn claim(lease: LeaseSecs, expected_version: u64) -> Self {
         Self::Claim {
+            lease,
+            expected_version,
+        }
+    }
+
+    /// `renew` with a new lease length.
+    pub fn renew(lease: LeaseSecs, expected_version: u64) -> Self {
+        Self::Renew {
             lease,
             expected_version,
         }
@@ -235,6 +256,8 @@ impl Command {
 pub enum EventKind {
     /// An agent took the card.
     Claimed,
+    /// The owner pushed its lease out.
+    Renewed,
     /// The owner handed the card back.
     Released,
     /// Work stopped on purpose.
@@ -255,8 +278,9 @@ pub enum EventKind {
 
 impl EventKind {
     /// Every event kind, in lifecycle order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Claimed,
+        Self::Renewed,
         Self::Released,
         Self::Blocked,
         Self::Unblocked,
@@ -276,6 +300,7 @@ impl EventKind {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Claimed => "claimed",
+            Self::Renewed => "renewed",
             Self::Released => "released",
             Self::Blocked => "blocked",
             Self::Unblocked => "unblocked",
@@ -470,6 +495,18 @@ pub fn apply(
             next.lease_expires_at = Some(now.saturating_add(*lease));
             next.attempts += 1;
             (EventKind::Claimed, None)
+        }
+        Command::Renew { lease, .. } => {
+            require(from == CardState::InProgress, from, command)?;
+            require_owner(card, actor, command)?;
+            if *lease <= 0 {
+                return Err(TransitionError::InvalidLease(*lease));
+            }
+            // Recovery, not progress: the card is still held, so neither the
+            // state nor `attempts` moves. Bumping the version keeps every write
+            // on the same optimistic path.
+            next.lease_expires_at = Some(now.saturating_add(*lease));
+            (EventKind::Renewed, None)
         }
         Command::Release { reason, .. } => {
             require(from == CardState::InProgress, from, command)?;

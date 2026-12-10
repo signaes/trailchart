@@ -74,6 +74,21 @@ pub enum Cmd {
         version: Option<u64>,
     },
 
+    /// Push a lease out so a long task does not go off-trail.
+    Renew {
+        /// Card id.
+        id: String,
+        /// Agent holding it.
+        #[arg(long = "as", env = "TT_AGENT", value_name = "AGENT")]
+        agent: String,
+        /// New lease length in seconds.
+        #[arg(long, default_value_t = 1800)]
+        lease: i64,
+        /// Version you believe the card has.
+        #[arg(long)]
+        version: Option<u64>,
+    },
+
     /// Hand a held card back to the pool.
     Release {
         /// Card id.

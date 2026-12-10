@@ -112,6 +112,7 @@ export TT_TOKEN=tt_...                       # from `tt token add hermes`
 
 tt take                       # reclaim stale leases, claim the longest-idle card
 tt claim demo-rounding            # or claim a specific card
+tt renew demo-rounding --lease 7200  # push the lease out; state and attempts hold
 tt block demo-rounding --on human --reason "which rounding rule?" --depends-on nothing
 tt done demo-rounding --reason "tests green"
 tt status                     # what needs attention, in order
@@ -132,12 +133,11 @@ Rules the CLI enforces, so an agent cannot get them wrong:
 - `--reason` is mandatory when blocking, reopening and force-releasing. Evidence
   is not optional.
 
-Leases are not renewed (there is no heartbeat verb yet), so the lease you claim
-with is the promise you make about how long the work takes: the default is 30
-minutes, and `tt claim <id> --lease 14400` is the honest way to take something
-that will run for hours. Only `tt take` reclaims lapsed leases, so a long build
-is not stolen the second the lease lapses — but another agent looking for work
-will see it as off-trail.
+`tt renew` is a heartbeat: it pushes `lease_expires_at` out without changing the
+state, the owner or the attempt counter, and it works on a lease that already
+lapsed (the card is still yours until something calls `settle`). Take long work
+with `--lease` and renew as you go; renewing is not progress, so it never counts
+as an attempt and never implies the work is nearly done.
 
 ## Exit codes
 

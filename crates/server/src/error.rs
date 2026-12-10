@@ -13,8 +13,8 @@ use trailchart_store::StoreError;
 pub enum ApiError {
     /// No token, or it is unknown or revoked.
     Unauthorized,
-    /// The token's scope does not allow this.
-    Forbidden(&'static str),
+    /// The token's scope or identity does not allow this.
+    Forbidden(String),
     /// No such card.
     NotFound(String),
     /// The caller's version is stale.
@@ -81,7 +81,7 @@ impl IntoResponse for ApiError {
             error: self.code(),
             message: match &self {
                 Self::Unauthorized => "missing, unknown or revoked token".to_owned(),
-                Self::Forbidden(why) => (*why).to_owned(),
+                Self::Forbidden(why) => why.clone(),
                 Self::NotFound(id) => format!("no card '{id}'"),
                 Self::Conflict { expected, actual } => format!(
                     "card moved since you read it (you had version {expected}, it is {actual})"

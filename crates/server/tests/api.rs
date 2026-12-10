@@ -292,3 +292,129 @@ async fn bad_input_is_400_not_500() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 }
+
+#[tokio::test]
+async fn renew_moves_the_lease_and_not_the_state() {
+    let (app, agent, _human) = fixture();
+
+    call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards",
+        Some(&agent),
+        Some(json!({ "id": "long-1", "title": "Forty minute build" })),
+    )
+    .await;
+
+    let (_, claimed) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards/long-1/commands",
+        Some(&agent),
+        Some(json!({ "kind": "claim", "expected_version": 1, "event_id": "r1", "lease": 60 })),
+    )
+    .await;
+    let first_expiry = claimed["card"]["lease_expires_at"].as_i64().unwrap();
+
+    let (status, renewed) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards/long-1/commands",
+        Some(&agent),
+        Some(json!({ "kind": "renew", "expected_version": 2, "event_id": "r2", "lease": 7200 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{renewed}");
+    assert_eq!(renewed["card"]["state"], "in_progress");
+    assert_eq!(
+        renewed["card"]["attempts"], 1,
+        "renewing is not a new attempt"
+    );
+    assert!(
+        renewed["card"]["lease_expires_at"].as_i64().unwrap() > first_expiry,
+        "the lease must move forward: {renewed}"
+    );
+    assert_eq!(renewed["event"]["kind"], "renewed");
+    assert_eq!(renewed["event"]["from"], "in_progress");
+    assert_eq!(renewed["event"]["to"], "in_progress");
+
+    // A stale version is still a conflict, so renewal cannot paper over a race.
+    let (status, conflict) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards/long-1/commands",
+        Some(&agent),
+        Some(json!({ "kind": "renew", "expected_version": 2, "event_id": "r3", "lease": 7200 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{conflict}");
+}
+
+/// Like `call`, but states an intended actor, the way the CLI does.
+async fn call_as(
+    router: Router,
+    path: &str,
+    token: &str,
+    actor: &str,
+    body: Value,
+) -> (StatusCode, Value) {
+    let request = Request::builder()
+        .method("POST")
+        .uri(path)
+        .header("authorization", format!("Bearer {token}"))
+        .header("x-trailchart-actor", actor)
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let response = router.oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 1_000_000)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+#[tokio::test]
+async fn a_token_cannot_act_as_another_agent() {
+    let (app, agent, _human) = fixture();
+    call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards",
+        Some(&agent),
+        Some(json!({ "id": "demo-2", "title": "Impersonation" })),
+    )
+    .await;
+
+    let (status, body) = call_as(
+        app.clone(),
+        "/api/v1/cards/demo-2/commands",
+        &agent,
+        "agent:opencode",
+        json!({ "kind": "claim", "expected_version": 1, "event_id": "i1", "lease": 60 }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert!(
+        body["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("this token is"),
+        "{body}"
+    );
+
+    // The same header with the right identity is accepted.
+    let (status, ok) = call_as(
+        app,
+        "/api/v1/cards/demo-2/commands",
+        &agent,
+        "agent:hermes",
+        json!({ "kind": "claim", "expected_version": 1, "event_id": "i2", "lease": 60 }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{ok}");
+    assert_eq!(ok["card"]["state"], "in_progress");
+}

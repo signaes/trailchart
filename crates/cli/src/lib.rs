@@ -98,6 +98,19 @@ fn execute(cli: Cli) -> Result<(), CliError> {
             emit(json, &outcome, || render::outcome(&outcome, now))?;
         }
 
+        Cmd::Renew {
+            id,
+            agent,
+            lease,
+            version,
+        } => {
+            let actor = util::actor(&agent)?;
+            let expected = expected_version(&mut *backend, &id, version)?;
+            let outcome =
+                backend.apply(&actor, &id, &Command::renew(lease, expected), &event_id)?;
+            emit(json, &outcome, || render::outcome(&outcome, now))?;
+        }
+
         Cmd::Release {
             id,
             agent,

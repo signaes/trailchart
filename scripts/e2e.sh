@@ -28,8 +28,9 @@ curl -sf "http://127.0.0.1:$port/health" >/dev/null || { echo "server did not st
 
 # Bootstrap tokens locally, exactly as the operator does on the server host.
 agent=$(TT_SERVER= "$bin/tt" token add hermes --db "$work/board.db" 2>/dev/null)
+other=$(TT_SERVER= "$bin/tt" token add opencode --db "$work/board.db" 2>/dev/null)
 human=$(TT_SERVER= "$bin/tt" token add human --scope human --db "$work/board.db" 2>/dev/null)
-[[ -n $agent && -n $human ]] || { echo "could not mint tokens"; exit 1; }
+[[ -n $agent && -n $other && -n $human ]] || { echo "could not mint tokens"; exit 1; }
 export TT_SERVER="http://127.0.0.1:$port"
 
 expect_exit() {
@@ -48,6 +49,11 @@ export TT_TOKEN=$agent
 expect_exit 0 "$bin/tt" add e2e-card --title "end to end"
 expect_exit 0 "$bin/tt" claim e2e-card --as hermes
 expect_exit 4 "$bin/tt" claim e2e-card --as hermes
+expect_exit 0 "$bin/tt" renew e2e-card --as hermes --lease 3600
+# Another agent's token may not renew it...
+expect_exit 4 env TT_TOKEN="$other" "$bin/tt" renew e2e-card --as opencode --lease 3600
+# ...and a token may not pretend to be someone else.
+expect_exit 7 "$bin/tt" renew e2e-card --as opencode --lease 3600
 expect_exit 3 "$bin/tt" claim no-such-card --as hermes
 expect_exit 0 "$bin/tt" done e2e-card --as hermes --reason "green"
 expect_exit 7 "$bin/tt" verify e2e-card

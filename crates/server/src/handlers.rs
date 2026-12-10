@@ -34,7 +34,7 @@ fn require_human(identity: &TokenIdentity) -> Result<(), ApiError> {
         Ok(())
     } else {
         Err(ApiError::Forbidden(
-            "this endpoint requires a human-scope token",
+            "this endpoint requires a human-scope token".to_owned(),
         ))
     }
 }
@@ -82,6 +82,31 @@ pub async fn create_card(
     )?))
 }
 
+/// A token speaks only for itself.
+///
+/// The CLI sends the actor it intends to act as; if that is not who the token
+/// belongs to, the request is refused. Without this, `--as opencode` with
+/// hermes' token would silently succeed as hermes, and an agent would believe it
+/// had done something it had not.
+fn require_self(identity: &TokenIdentity, headers: &HeaderMap) -> Result<(), ApiError> {
+    let Some(raw) = headers
+        .get("x-trailchart-actor")
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|raw| !raw.is_empty())
+    else {
+        return Ok(());
+    };
+    let me = identity.actor.label();
+    if raw == me {
+        Ok(())
+    } else {
+        Err(ApiError::Forbidden(format!(
+            "this token is {me}, not {raw}; the actor must match the token"
+        )))
+    }
+}
+
 /// Apply one command.
 pub async fn apply_command(
     State(state): State<AppState>,
@@ -90,6 +115,7 @@ pub async fn apply_command(
     Json(request): Json<CommandRequest>,
 ) -> Result<Json<Outcome>, ApiError> {
     let identity = authenticate(&state, &headers)?;
+    require_self(&identity, &headers)?;
     let validated = request.validate()?;
     if validated.human_only {
         require_human(&identity)?;

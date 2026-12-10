@@ -52,6 +52,7 @@ export TT_TOKEN=tt_...                       # one per agent, shown once
 tt status                       # what needs attention, in order
 tt take                         # claim the longest-idle card
 tt claim <id> --lease 14400     # or a specific one, for as long as you promise
+tt renew <id> --lease 14400     # heartbeat: push the lease out as you work
 tt block <id> --on human --reason "<the decision you need>"
 tt block <id> --on dependency --depends-on <id>
 tt done <id> --reason "<what you did, and the test that proves it>"
@@ -63,10 +64,14 @@ tt show <id>                    # read before you write: this is your version
 - Exit 2 means someone moved the card: `tt show` again and retry with the
   version you just read. Never retry with a stale `--version`; pin `--event-id`
   when a call might have been applied before the network dropped.
-- There is no heartbeat, so the lease you claim with is the promise you make
-  about duration (default 30 minutes). Take long work with `--lease`, and
-  `tt release` the moment you stop. Only `take` reclaims lapsed leases, so a
-  dead agent's card shows as off-trail until someone looks for work.
+- `tt renew <id> --lease 3600` is the heartbeat: it pushes `lease_expires_at` out
+  without changing the state, the owner or the attempt counter, and it works on a
+  lease that already lapsed (the card is still yours until something calls
+  `settle`). Renew as you go; renewing is not progress, so it never counts as an
+  attempt and never means the work is nearly done. If the card went back to the
+  pool, only `tt claim` brings it back.
+- Your token is you. `--as` must match your token, and the server refuses a
+  request that claims another identity with someone else's token.
 - Need a decision → `block --on human` with the exact question. Half-finished
   work marked done is worse than a blocked card.
 - `--reason` is mandatory for `block`, `reopen` and `force-release`. Put the

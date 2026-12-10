@@ -32,6 +32,16 @@ pub enum CommandRequest {
         #[serde(default = "default_lease")]
         lease: i64,
     },
+    /// Push the lease out; only the owner may.
+    Renew {
+        /// Version the caller read.
+        expected_version: u64,
+        /// Idempotency key.
+        event_id: String,
+        /// New lease length in seconds.
+        #[serde(default = "default_lease")]
+        lease: i64,
+    },
     /// Hand a card back.
     Release {
         /// Version the caller read.
@@ -126,6 +136,15 @@ impl CommandRequest {
                 lease,
             } => Ok(ValidatedCommand {
                 command: Command::claim(lease, expected_version),
+                event_id,
+                human_only: false,
+            }),
+            Self::Renew {
+                expected_version,
+                event_id,
+                lease,
+            } => Ok(ValidatedCommand {
+                command: Command::renew(lease, expected_version),
                 event_id,
                 human_only: false,
             }),

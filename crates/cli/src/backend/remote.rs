@@ -29,7 +29,16 @@ impl Remote {
         })
     }
 
-    fn send(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, CliError> {
+    /// Send a request, optionally stating which actor it is for. The server
+    /// refuses an actor that does not match the token, so an agent cannot
+    /// silently act as another one.
+    fn send_as(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+        actor: Option<&Actor>,
+    ) -> Result<Value, CliError> {
         let url = format!("{}{}", self.base, path);
         let request = match method {
             "GET" => self.http.get(&url),
@@ -38,6 +47,10 @@ impl Remote {
             other => return Err(CliError::Invalid(format!("unsupported method {other}"))),
         }
         .bearer_auth(&self.token);
+        let request = match actor {
+            Some(actor) => request.header("x-trailchart-actor", actor.label()),
+            None => request,
+        };
         let request = match body {
             Some(body) => request.json(&body),
             None => request,
@@ -55,6 +68,10 @@ impl Remote {
                 .map_err(|e| CliError::Transport(format!("unexpected response: {e}")));
         }
         Err(decode_error(status.as_u16(), &text))
+    }
+
+    fn send(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, CliError> {
+        self.send_as(method, path, body, None)
     }
 
     fn read<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, CliError> {
@@ -100,6 +117,15 @@ pub fn command_body(command: &Command, event_id: &str) -> Value {
             expected_version,
         } => json!({
             "kind": "claim",
+            "lease": lease,
+            "expected_version": expected_version,
+            "event_id": event_id,
+        }),
+        Command::Renew {
+            lease,
+            expected_version,
+        } => json!({
+            "kind": "renew",
             "lease": lease,
             "expected_version": expected_version,
             "event_id": event_id,
@@ -194,13 +220,14 @@ impl Backend for Remote {
 
     fn apply(
         &mut self,
-        _actor: &Actor,
+        actor: &Actor,
         id: &str,
         command: &Command,
         event_id: &str,
     ) -> Result<Outcome, CliError> {
         let body = command_body(command, event_id);
-        Self::read(self.send("POST", &format!("/api/v1/cards/{id}/commands"), Some(body))?)
+        let path = format!("/api/v1/cards/{id}/commands");
+        Self::read(self.send_as("POST", &path, Some(body), Some(actor))?)
     }
 
     fn settle(&mut self) -> Result<Vec<CardEvent>, CliError> {

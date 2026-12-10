@@ -1,6 +1,6 @@
 //! Table-driven tests for the card state machine.
 //!
-//! The centrepiece is [`agent_matrix`]: four states times eight commands, every
+//! The centrepiece is [`agent_matrix`]: four states times nine commands, every
 //! cell asserted, and [`matrix_is_complete`] proves the table has no gaps or
 //! duplicates. Guards (versions, ownership, reasons, leases) get their own
 //! tables below it.
@@ -55,6 +55,7 @@ fn card_in(state: CardState) -> Card {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Cmd {
     Claim,
+    Renew,
     Release,
     Block,
     Unblock,
@@ -64,8 +65,9 @@ enum Cmd {
     Force,
 }
 
-const CMDS: [Cmd; 8] = [
+const CMDS: [Cmd; 9] = [
     Cmd::Claim,
+    Cmd::Renew,
     Cmd::Release,
     Cmd::Block,
     Cmd::Unblock,
@@ -80,6 +82,7 @@ impl Cmd {
     fn command(self, version: u64) -> Command {
         match self {
             Self::Claim => Command::claim(LEASE, version),
+            Self::Renew => Command::renew(LEASE, version),
             Self::Release => Command::release(Some("handing back"), version),
             Self::Block => Command::block(BlockedOn::Human, "need a decision", None, version),
             Self::Unblock => Command::unblock(version),
@@ -93,6 +96,7 @@ impl Cmd {
     fn name(self) -> &'static str {
         match self {
             Self::Claim => "claim",
+            Self::Renew => "renew",
             Self::Release => "release",
             Self::Block => "block",
             Self::Unblock => "unblock",
@@ -199,10 +203,11 @@ fn run(state: CardState, cmd: Cmd, actor: &Actor, expected: Outcome) {
 /// Every legal and illegal combination of state and command for an agent.
 fn agent_matrix() -> Vec<(CardState, Cmd, Outcome)> {
     use CardState::{Blocked, Done, Idle, InProgress};
-    use Cmd::{Block, Claim, Done as Do, Force, Release, Reopen, Unblock, Verify};
+    use Cmd::{Block, Claim, Done as Do, Force, Release, Renew, Reopen, Unblock, Verify};
     vec![
         // idle: claim or block; nothing else has anything to act on.
         (Idle, Claim, Outcome::To(InProgress)),
+        (Idle, Renew, Outcome::Illegal),
         (Idle, Release, Outcome::Illegal),
         (Idle, Block, Outcome::To(Blocked)),
         (Idle, Unblock, Outcome::Illegal),
@@ -212,6 +217,7 @@ fn agent_matrix() -> Vec<(CardState, Cmd, Outcome)> {
         (Idle, Force, Outcome::HumanOnly),
         // in_progress: hand back, block, finish, or be overridden.
         (InProgress, Claim, Outcome::Illegal),
+        (InProgress, Renew, Outcome::To(InProgress)),
         (InProgress, Release, Outcome::To(Idle)),
         (InProgress, Block, Outcome::To(Blocked)),
         (InProgress, Unblock, Outcome::Illegal),
@@ -221,6 +227,7 @@ fn agent_matrix() -> Vec<(CardState, Cmd, Outcome)> {
         (InProgress, Force, Outcome::HumanOnly),
         // blocked: clear it, finish it as wontfix, or be overridden.
         (Blocked, Claim, Outcome::Illegal),
+        (Blocked, Renew, Outcome::Illegal),
         (Blocked, Release, Outcome::Illegal),
         (Blocked, Block, Outcome::Illegal),
         (Blocked, Unblock, Outcome::To(Idle)),
@@ -230,6 +237,7 @@ fn agent_matrix() -> Vec<(CardState, Cmd, Outcome)> {
         (Blocked, Force, Outcome::HumanOnly),
         // done: only reopen moves it; verify belongs to the human.
         (Done, Claim, Outcome::Illegal),
+        (Done, Renew, Outcome::Illegal),
         (Done, Release, Outcome::Illegal),
         (Done, Block, Outcome::Illegal),
         (Done, Unblock, Outcome::Illegal),
@@ -243,7 +251,7 @@ fn agent_matrix() -> Vec<(CardState, Cmd, Outcome)> {
 #[test]
 fn matrix_is_complete() {
     let table = agent_matrix();
-    assert_eq!(table.len(), 32, "matrix must cover 4 states x 8 commands");
+    assert_eq!(table.len(), 36, "matrix must cover 4 states x 9 commands");
 
     for state in CardState::ALL {
         for cmd in CMDS {
@@ -268,13 +276,15 @@ fn agent_matrix_holds() {
 /// The human is the referee: no claims, but every override.
 fn human_matrix() -> Vec<(CardState, Cmd, Outcome)> {
     use CardState::{Blocked, Done, Idle, InProgress};
-    use Cmd::{Block, Claim, Done as Do, Force, Release, Reopen, Unblock, Verify};
+    use Cmd::{Block, Claim, Done as Do, Force, Release, Renew, Reopen, Unblock, Verify};
     vec![
         (Idle, Claim, Outcome::HumanCannotClaim),
+        (Idle, Renew, Outcome::Illegal),
         (Idle, Release, Outcome::Illegal),
         (Idle, Block, Outcome::To(Blocked)),
         (Idle, Unblock, Outcome::Illegal),
         (InProgress, Claim, Outcome::HumanCannotClaim),
+        (InProgress, Renew, Outcome::To(InProgress)),
         (InProgress, Release, Outcome::To(Idle)),
         (InProgress, Block, Outcome::To(Blocked)),
         (InProgress, Do, Outcome::To(Done)),
@@ -681,4 +691,95 @@ fn identifiers_reject_junk() {
     assert!(AgentId::parse("agent:hermes").is_ok());
     assert!(AgentId::parse("hermes two").is_err());
     assert!(AgentId::parse("x".repeat(65)).is_err());
+}
+
+#[test]
+fn renew_pushes_the_lease_out_without_counting_an_attempt() {
+    let card = card_in(CardState::InProgress);
+    let t = apply(
+        &card,
+        &Actor::Agent(agent(HERMES)),
+        &Command::renew(3600, card.version),
+        T0 + 100,
+    )
+    .expect("the owner may renew");
+
+    assert_eq!(t.card.state, CardState::InProgress);
+    assert_eq!(t.card.lease_expires_at, Some(T0 + 100 + 3600));
+    assert_eq!(
+        t.card.attempts, card.attempts,
+        "renewing is recovery, not a new attempt"
+    );
+    assert_eq!(t.card.owner, card.owner);
+    assert_eq!(t.event.kind, EventKind::Renewed);
+    assert_eq!(t.event.from, CardState::InProgress);
+    assert_eq!(t.event.to, CardState::InProgress);
+}
+
+#[test]
+fn renew_revives_a_lease_nobody_has_settled_yet() {
+    let card = card_in(CardState::InProgress);
+    let lapsed = T0 + LEASE + 10;
+    assert!(
+        card.is_off_trail(lapsed),
+        "the fixture must start off-trail"
+    );
+
+    let t = apply(
+        &card,
+        &Actor::Agent(agent(HERMES)),
+        &Command::renew(LEASE, card.version),
+        lapsed,
+    )
+    .expect("the owner is still the owner until settle runs");
+
+    assert!(!t.card.is_off_trail(lapsed), "the lease is live again");
+    assert!(settle(&t.card, lapsed).expect("valid card").is_none());
+}
+
+#[test]
+fn a_settled_card_cannot_be_renewed() {
+    let card = card_in(CardState::InProgress);
+    let settled = settle(&card, T0 + LEASE + 1)
+        .expect("valid card")
+        .expect("the lease lapsed")
+        .card;
+    assert_eq!(settled.state, CardState::Idle);
+
+    let err = apply(
+        &settled,
+        &Actor::Agent(agent(HERMES)),
+        &Command::renew(LEASE, settled.version),
+        T0 + LEASE + 2,
+    )
+    .expect_err("the card is back in the pool");
+    assert_eq!(outcome_of(&err), Outcome::Illegal);
+}
+
+#[test]
+fn only_the_owner_can_renew() {
+    let card = card_in(CardState::InProgress);
+    let err = apply(
+        &card,
+        &Actor::Agent(agent("opencode")),
+        &Command::renew(LEASE, card.version),
+        T0,
+    )
+    .expect_err("another agent must not extend the lease");
+    assert_eq!(outcome_of(&err), Outcome::NotOwner);
+}
+
+#[test]
+fn renew_needs_a_positive_lease() {
+    let card = card_in(CardState::InProgress);
+    for lease in [0, -60] {
+        let err = apply(
+            &card,
+            &Actor::Agent(agent(HERMES)),
+            &Command::renew(lease, card.version),
+            T0,
+        )
+        .expect_err("a lease must be positive");
+        assert_eq!(outcome_of(&err), Outcome::InvalidLease, "lease {lease}");
+    }
 }
