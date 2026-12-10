@@ -67,7 +67,7 @@ pub enum Cmd {
         #[arg(long = "as", env = "TT_AGENT", value_name = "AGENT")]
         agent: String,
         /// Lease length in seconds.
-        #[arg(long, default_value_t = 600)]
+        #[arg(long, default_value_t = 1800)]
         lease: i64,
         /// Version you believe the card has (default: read it first).
         #[arg(long)]
@@ -192,7 +192,7 @@ pub enum Cmd {
         #[arg(long = "as", env = "TT_AGENT", value_name = "AGENT")]
         agent: String,
         /// Lease length in seconds.
-        #[arg(long, default_value_t = 600)]
+        #[arg(long, default_value_t = 1800)]
         lease: i64,
     },
 

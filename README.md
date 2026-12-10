@@ -6,6 +6,11 @@ about what is happening.
 Repo: <https://github.com/signaes/trailchart>
 Binary: `trailchart` (alias `tt`)
 
+**Live:** <https://<your-domain>/health> — SQLite at
+`/var/lib/trailchart/trailchart.db` on the VPS, `trailchart.service`, Caddy in
+front. `deploy/remote-deploy.sh <ssh-host>` ships a change: rsync, build on the
+target, install, restart.
+
 ## Status
 
 | Slice | Scope | State |
@@ -13,7 +18,7 @@ Binary: `trailchart` (alias `tt`)
 | S0 | Card state machine, invariants, table-driven tests | **done** |
 | S1 | SQLite persistence: cards, event log, tokens | **done** |
 | S2 | `tt` CLI: local and remote, exit codes, idempotent events | **done** |
-| S3 | `trailchartd`: HTTP API with bearer tokens | **done** |
+| S3 | `trailchartd`: HTTP API with bearer tokens | **done** — live at <your-domain> |
 | S4 | Human UI: login, board columns, comments | next |
 
 ## Why four states and not five
@@ -126,6 +131,13 @@ Rules the CLI enforces, so an agent cannot get them wrong:
   that survives lease expiry, which is why the board puts it first.
 - `--reason` is mandatory when blocking, reopening and force-releasing. Evidence
   is not optional.
+
+Leases are not renewed (there is no heartbeat verb yet), so the lease you claim
+with is the promise you make about how long the work takes: the default is 30
+minutes, and `tt claim <id> --lease 14400` is the honest way to take something
+that will run for hours. Only `tt take` reclaims lapsed leases, so a long build
+is not stolen the second the lease lapses — but another agent looking for work
+will see it as off-trail.
 
 ## Exit codes
 

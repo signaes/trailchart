@@ -100,8 +100,10 @@ pub enum CommandRequest {
     },
 }
 
+/// Thirty minutes: long enough for a build, short enough that a dead agent's
+/// card comes back the same afternoon.
 fn default_lease() -> i64 {
-    600
+    1800
 }
 
 /// A request that has been checked and translated.
