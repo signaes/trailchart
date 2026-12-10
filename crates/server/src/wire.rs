@@ -99,6 +99,15 @@ pub enum CommandRequest {
         /// Idempotency key.
         event_id: String,
     },
+    /// Close a card the caller did themselves (human only).
+    HumanDone {
+        /// Version the caller read.
+        expected_version: u64,
+        /// Idempotency key.
+        event_id: String,
+        /// What was done.
+        reason: String,
+    },
     /// Override a live claim (human only).
     ForceRelease {
         /// Version the caller read.
@@ -207,6 +216,15 @@ impl CommandRequest {
                 command: Command::reopen(&reason, expected_version),
                 event_id,
                 human_only: false,
+            }),
+            Self::HumanDone {
+                expected_version,
+                event_id,
+                reason,
+            } => Ok(ValidatedCommand {
+                command: Command::human_done(&reason, expected_version),
+                event_id,
+                human_only: true,
             }),
             Self::Verify {
                 expected_version,

@@ -61,11 +61,12 @@ enum Cmd {
     Unblock,
     Done,
     Reopen,
+    HumanDone,
     Verify,
     Force,
 }
 
-const CMDS: [Cmd; 9] = [
+const CMDS: [Cmd; 10] = [
     Cmd::Claim,
     Cmd::Renew,
     Cmd::Release,
@@ -73,6 +74,7 @@ const CMDS: [Cmd; 9] = [
     Cmd::Unblock,
     Cmd::Done,
     Cmd::Reopen,
+    Cmd::HumanDone,
     Cmd::Verify,
     Cmd::Force,
 ];
@@ -88,6 +90,7 @@ impl Cmd {
             Self::Unblock => Command::unblock(version),
             Self::Done => Command::done(Some("finished"), version),
             Self::Reopen => Command::reopen("not good enough", version),
+            Self::HumanDone => Command::human_done("I did this one myself", version),
             Self::Verify => Command::verify(version),
             Self::Force => Command::force_release("agent died", version),
         }
@@ -102,6 +105,7 @@ impl Cmd {
             Self::Unblock => "unblock",
             Self::Done => "done",
             Self::Reopen => "reopen",
+            Self::HumanDone => "human-done",
             Self::Verify => "verify",
             Self::Force => "force-release",
         }
@@ -203,7 +207,9 @@ fn run(state: CardState, cmd: Cmd, actor: &Actor, expected: Outcome) {
 /// Every legal and illegal combination of state and command for an agent.
 fn agent_matrix() -> Vec<(CardState, Cmd, Outcome)> {
     use CardState::{Blocked, Done, Idle, InProgress};
-    use Cmd::{Block, Claim, Done as Do, Force, Release, Renew, Reopen, Unblock, Verify};
+    use Cmd::{
+        Block, Claim, Done as Do, Force, HumanDone, Release, Renew, Reopen, Unblock, Verify,
+    };
     vec![
         // idle: claim or block; nothing else has anything to act on.
         (Idle, Claim, Outcome::To(InProgress)),
@@ -213,6 +219,7 @@ fn agent_matrix() -> Vec<(CardState, Cmd, Outcome)> {
         (Idle, Unblock, Outcome::Illegal),
         (Idle, Do, Outcome::Illegal),
         (Idle, Reopen, Outcome::Illegal),
+        (Idle, HumanDone, Outcome::HumanOnly),
         (Idle, Verify, Outcome::HumanOnly),
         (Idle, Force, Outcome::HumanOnly),
         // in_progress: hand back, block, finish, or be overridden.
@@ -223,6 +230,7 @@ fn agent_matrix() -> Vec<(CardState, Cmd, Outcome)> {
         (InProgress, Unblock, Outcome::Illegal),
         (InProgress, Do, Outcome::To(Done)),
         (InProgress, Reopen, Outcome::Illegal),
+        (InProgress, HumanDone, Outcome::HumanOnly),
         (InProgress, Verify, Outcome::HumanOnly),
         (InProgress, Force, Outcome::HumanOnly),
         // blocked: clear it, finish it as wontfix, or be overridden.
@@ -233,6 +241,7 @@ fn agent_matrix() -> Vec<(CardState, Cmd, Outcome)> {
         (Blocked, Unblock, Outcome::To(Idle)),
         (Blocked, Do, Outcome::To(Done)),
         (Blocked, Reopen, Outcome::Illegal),
+        (Blocked, HumanDone, Outcome::HumanOnly),
         (Blocked, Verify, Outcome::HumanOnly),
         (Blocked, Force, Outcome::HumanOnly),
         // done: only reopen moves it; verify belongs to the human.
@@ -243,6 +252,7 @@ fn agent_matrix() -> Vec<(CardState, Cmd, Outcome)> {
         (Done, Unblock, Outcome::Illegal),
         (Done, Do, Outcome::Illegal),
         (Done, Reopen, Outcome::To(Idle)),
+        (Done, HumanDone, Outcome::HumanOnly),
         (Done, Verify, Outcome::HumanOnly),
         (Done, Force, Outcome::HumanOnly),
     ]
@@ -251,7 +261,7 @@ fn agent_matrix() -> Vec<(CardState, Cmd, Outcome)> {
 #[test]
 fn matrix_is_complete() {
     let table = agent_matrix();
-    assert_eq!(table.len(), 36, "matrix must cover 4 states x 9 commands");
+    assert_eq!(table.len(), 40, "matrix must cover 4 states x 10 commands");
 
     for state in CardState::ALL {
         for cmd in CMDS {
@@ -276,18 +286,22 @@ fn agent_matrix_holds() {
 /// The human is the referee: no claims, but every override.
 fn human_matrix() -> Vec<(CardState, Cmd, Outcome)> {
     use CardState::{Blocked, Done, Idle, InProgress};
-    use Cmd::{Block, Claim, Done as Do, Force, Release, Renew, Reopen, Unblock, Verify};
+    use Cmd::{
+        Block, Claim, Done as Do, Force, HumanDone, Release, Renew, Reopen, Unblock, Verify,
+    };
     vec![
         (Idle, Claim, Outcome::HumanCannotClaim),
         (Idle, Renew, Outcome::Illegal),
         (Idle, Release, Outcome::Illegal),
         (Idle, Block, Outcome::To(Blocked)),
         (Idle, Unblock, Outcome::Illegal),
+        (Idle, HumanDone, Outcome::To(Done)),
         (InProgress, Claim, Outcome::HumanCannotClaim),
         (InProgress, Renew, Outcome::To(InProgress)),
         (InProgress, Release, Outcome::To(Idle)),
         (InProgress, Block, Outcome::To(Blocked)),
         (InProgress, Do, Outcome::To(Done)),
+        (InProgress, HumanDone, Outcome::To(Done)),
         (InProgress, Force, Outcome::To(Idle)),
         (InProgress, Verify, Outcome::Illegal),
         (InProgress, Reopen, Outcome::Illegal),
@@ -295,11 +309,13 @@ fn human_matrix() -> Vec<(CardState, Cmd, Outcome)> {
         (Blocked, Unblock, Outcome::To(Idle)),
         (Blocked, Do, Outcome::To(Done)),
         (Blocked, Force, Outcome::To(Idle)),
+        (Blocked, HumanDone, Outcome::Illegal),
         (Blocked, Verify, Outcome::Illegal),
         (Blocked, Reopen, Outcome::Illegal),
         (Done, Claim, Outcome::HumanCannotClaim),
         (Done, Reopen, Outcome::To(Idle)),
         (Done, Verify, Outcome::To(Done)),
+        (Done, HumanDone, Outcome::Illegal),
         (Done, Force, Outcome::Illegal),
         (Done, Block, Outcome::Illegal),
     ]
@@ -782,4 +798,102 @@ fn renew_needs_a_positive_lease() {
         .expect_err("a lease must be positive");
         assert_eq!(outcome_of(&err), Outcome::InvalidLease, "lease {lease}");
     }
+}
+
+#[test]
+fn human_done_finishes_and_accepts_in_one_step() {
+    let card = card_in(CardState::Idle);
+    let t = apply(
+        &card,
+        &Actor::Human,
+        &Command::human_done("wrote the migration by hand", card.version),
+        T0 + 30,
+    )
+    .expect("a human may close work they did themselves");
+
+    assert_eq!(t.card.state, CardState::Done);
+    assert_eq!(
+        t.card.verified_at,
+        Some(T0 + 30),
+        "the human is the referee"
+    );
+    assert_eq!(t.card.owner, None, "no agent did this");
+    assert_eq!(t.card.attempts, 0, "nobody claimed it");
+    assert_eq!(t.event.kind, EventKind::HumanCompleted);
+    assert_eq!(t.event.from, CardState::Idle);
+    assert_eq!(t.event.to, CardState::Done);
+    assert_eq!(
+        t.event.reason.as_deref(),
+        Some("wrote the migration by hand")
+    );
+}
+
+#[test]
+fn human_done_clears_the_agent_that_held_it() {
+    let card = card_in(CardState::InProgress);
+    assert_eq!(card.owner, Some(agent(HERMES)), "fixture holds a claim");
+
+    let t = apply(
+        &card,
+        &Actor::Human,
+        &Command::human_done("finished it myself while the agent was out", card.version),
+        T0 + 5,
+    )
+    .expect("a human may take over a live claim");
+
+    assert_eq!(t.card.state, CardState::Done);
+    assert_eq!(t.card.owner, None, "the holder must not be credited");
+    assert_eq!(t.card.lease_expires_at, None);
+    assert_eq!(t.card.verified_at, Some(T0 + 5));
+}
+
+#[test]
+fn human_done_needs_a_reason() {
+    let card = card_in(CardState::Idle);
+    for reason in ["", "   "] {
+        let err = apply(
+            &card,
+            &Actor::Human,
+            &Command::human_done(reason, card.version),
+            T0,
+        )
+        .expect_err("the note is the only record of the work");
+        assert_eq!(outcome_of(&err), Outcome::EmptyReason, "reason {reason:?}");
+    }
+}
+
+#[test]
+fn agents_cannot_close_a_card_as_a_human() {
+    let card = card_in(CardState::Idle);
+    let err = apply(
+        &card,
+        &Actor::Agent(agent(HERMES)),
+        &Command::human_done("sneaky", card.version),
+        T0,
+    )
+    .expect_err("human-done is human-only");
+    assert_eq!(outcome_of(&err), Outcome::HumanOnly);
+}
+
+#[test]
+fn human_done_is_not_a_way_out_of_done_or_blocked() {
+    let done = card_in(CardState::Done);
+    let err = apply(
+        &done,
+        &Actor::Human,
+        &Command::human_done("again", done.version),
+        T0,
+    )
+    .expect_err("done cards reopen, they do not get re-done");
+    assert_eq!(outcome_of(&err), Outcome::Illegal);
+
+    let blocked = card_in(CardState::Blocked);
+    let err = apply(
+        &blocked,
+        &Actor::Human,
+        &Command::human_done("while blocked", blocked.version),
+        T0,
+    )
+    .expect_err("a blocked card must be unblocked first");
+    assert_eq!(outcome_of(&err), Outcome::Illegal);
 }

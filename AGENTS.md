@@ -20,6 +20,11 @@ contract for any agent working in this repo.
    A conflict is a feature: the caller re-reads and retries.
 5. **Leases are how dead agents are recovered.** Anything that makes a claim
    permanent is a design error.
+6. **Harness-agnostic.** Nothing in this repository may know about Hermes,
+   OpenCode, Claude Code or any other agent runtime. The contract is the HTTP API
+   and the `tt` CLI; runtime-specific behaviour (model routing, auto-claiming,
+   prompt templates, alerting) belongs in an adapter or plugin that lives
+   elsewhere. A card carries an agent's *name*, never its harness.
 
 ## Language rules
 
@@ -56,11 +61,15 @@ tt renew <id> --lease 14400     # heartbeat: push the lease out as you work
 tt block <id> --on human --reason "<the decision you need>"
 tt block <id> --on dependency --depends-on <id>
 tt done <id> --reason "<what you did, and the test that proves it>"
+tt human-done <id> --reason "<what was done>"   # humans only, see below
 tt show <id>                    # read before you write: this is your version
 ```
 
 - `done` is not accepted. Only a human `verify` sets `verified_at`; never report
   work as accepted when all you did was finish it.
+- `human-done` is the human's own path for work they did by hand: it closes the
+  card and records the acceptance in one step. It is human-scope only — an agent
+  that runs it gets exit 7. If you finished the work, `tt done`.
 - Exit 2 means someone moved the card: `tt show` again and retry with the
   version you just read. Never retry with a stale `--version`; pin `--event-id`
   when a call might have been applied before the network dropped.

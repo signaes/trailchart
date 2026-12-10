@@ -64,6 +64,14 @@ expect_exit 0 "$bin/tt" verify e2e-card
 "$bin/tt" status --json | grep -q '"done"' || { echo "board did not show the card as done"; exit 1; }
 "$bin/tt" events --json | grep -q '"verified"' || { echo "event log is missing the verification"; exit 1; }
 
+# A human closes work they did themselves: completion and acceptance, one step.
+expect_exit 0 "$bin/tt" add human-card --title "done by hand"
+expect_exit 7 env TT_TOKEN="$agent" "$bin/tt" human-done human-card --reason "an agent tried"
+expect_exit 0 "$bin/tt" human-done human-card --reason "wrote the migration myself"
+"$bin/tt" show human-card --json | grep -q '"state": "done"' || { echo "human-done did not close the card"; exit 1; }
+"$bin/tt" show human-card --json | grep -q '"verified_at": [0-9]' || { echo "human-done did not record the acceptance"; exit 1; }
+"$bin/tt" show human-card --json | grep -q '"owner": null' || { echo "human-done left an owner"; exit 1; }
+
 # A stale version must surface as exit 2 even through the API.
 export TT_TOKEN=$agent
 expect_exit 0 "$bin/tt" add race-card --title "race"

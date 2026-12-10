@@ -115,6 +115,7 @@ tt claim demo-rounding            # or claim a specific card
 tt renew demo-rounding --lease 7200  # push the lease out; state and attempts hold
 tt block demo-rounding --on human --reason "which rounding rule?" --depends-on nothing
 tt done demo-rounding --reason "tests green"
+tt human-done demo-rounding --reason "fixed by hand, no agent involved"   # human token
 tt status                     # what needs attention, in order
 tt show demo-rounding             # the card and its history
 tt claim demo-rounding --event-id 8f3c…   # pin the id so a retried call is a no-op
@@ -132,6 +133,14 @@ Rules the CLI enforces, so an agent cannot get them wrong:
   that survives lease expiry, which is why the board puts it first.
 - `--reason` is mandatory when blocking, reopening and force-releasing. Evidence
   is not optional.
+- `tt human-done` is the path for work you did by hand: it closes the card and
+  records the acceptance in the same step, and clears `owner` so no agent is
+  credited with it. Nothing else changes — the event is `human_completed`, which
+  is deliberately not the same fact as an agent's `completed` plus a human's
+  `verified`.
+- The board is harness-agnostic: the HTTP API and `tt` are the whole contract.
+  Runtime-specific behaviour (which model a harness uses, when it auto-claims)
+  belongs in an adapter outside this repository.
 
 `tt renew` is a heartbeat: it pushes `lease_expires_at` out without changing the
 state, the owner or the attempt counter, and it works on a lease that already

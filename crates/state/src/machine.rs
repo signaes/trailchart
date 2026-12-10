@@ -104,6 +104,14 @@ pub enum Command {
         /// Version the caller observed.
         expected_version: u64,
     },
+    /// `idle|in_progress -> done`. The human did the work themselves, so
+    /// completion and acceptance are the same act. Humans only.
+    HumanDone {
+        /// What was done. Mandatory: it is the only record of the work.
+        reason: String,
+        /// Version the caller observed.
+        expected_version: u64,
+    },
     /// `done -> done`, setting `verified_at`. Humans only.
     Verify {
         /// Version the caller observed.
@@ -120,7 +128,7 @@ pub enum Command {
 
 impl Command {
     /// Command names, in CLI order.
-    pub const ALL_NAMES: [&'static str; 9] = [
+    pub const ALL_NAMES: [&'static str; 10] = [
         "claim",
         "renew",
         "release",
@@ -128,6 +136,7 @@ impl Command {
         "unblock",
         "done",
         "reopen",
+        "human-done",
         "verify",
         "force-release",
     ];
@@ -141,6 +150,7 @@ impl Command {
             Self::Block { .. } => "block",
             Self::Unblock { .. } => "unblock",
             Self::Done { .. } => "done",
+            Self::HumanDone { .. } => "human-done",
             Self::Reopen { .. } => "reopen",
             Self::Verify { .. } => "verify",
             Self::ForceRelease { .. } => "force-release",
@@ -164,6 +174,9 @@ impl Command {
             }
             | Self::Unblock { expected_version }
             | Self::Done {
+                expected_version, ..
+            }
+            | Self::HumanDone {
                 expected_version, ..
             }
             | Self::Reopen {
@@ -228,6 +241,14 @@ impl Command {
         }
     }
 
+    /// `human-done` with a mandatory note.
+    pub fn human_done(reason: &str, expected_version: u64) -> Self {
+        Self::HumanDone {
+            reason: reason.to_owned(),
+            expected_version,
+        }
+    }
+
     /// `reopen` with a mandatory reason.
     pub fn reopen(reason: &str, expected_version: u64) -> Self {
         Self::Reopen {
@@ -268,6 +289,8 @@ pub enum EventKind {
     Completed,
     /// Finished work was rejected.
     Reopened,
+    /// A human did the work and accepted it in the same act.
+    HumanCompleted,
     /// A human accepted finished work.
     Verified,
     /// The owner's lease lapsed; the card went back to the pool.
@@ -278,7 +301,7 @@ pub enum EventKind {
 
 impl EventKind {
     /// Every event kind, in lifecycle order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Claimed,
         Self::Renewed,
         Self::Released,
@@ -286,6 +309,7 @@ impl EventKind {
         Self::Unblocked,
         Self::Completed,
         Self::Reopened,
+        Self::HumanCompleted,
         Self::Verified,
         Self::LeaseExpired,
         Self::ForceReleased,
@@ -306,6 +330,7 @@ impl EventKind {
             Self::Unblocked => "unblocked",
             Self::Completed => "completed",
             Self::Reopened => "reopened",
+            Self::HumanCompleted => "human_completed",
             Self::Verified => "verified",
             Self::LeaseExpired => "lease_expired",
             Self::ForceReleased => "force_released",
@@ -575,6 +600,29 @@ pub fn apply(
             next.verified_at = None;
             next.reopens += 1;
             (EventKind::Reopened, Some(reason))
+        }
+        Command::HumanDone { reason, .. } => {
+            require_human(actor, command)?;
+            require(
+                matches!(from, CardState::Idle | CardState::InProgress),
+                from,
+                command,
+            )?;
+            let reason = require_reason(command, reason)?;
+            // The human who did the work is also the referee who accepts it, so
+            // one command records both facts. `human_completed` keeps it distinct
+            // from an agent's `completed` followed by a human's `verified`.
+            //
+            // The owner is cleared: no agent finished this, and leaving the last
+            // holder on the card would credit them with work they did not do.
+            next.state = CardState::Done;
+            next.owner = None;
+            next.lease_expires_at = None;
+            next.blocked_on = None;
+            next.blocked_reason = None;
+            next.depends_on = None;
+            next.verified_at = Some(now);
+            (EventKind::HumanCompleted, Some(reason))
         }
         Command::Verify { .. } => {
             require_human(actor, command)?;

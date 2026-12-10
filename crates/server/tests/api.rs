@@ -418,3 +418,54 @@ async fn a_token_cannot_act_as_another_agent() {
     assert_eq!(status, StatusCode::OK, "{ok}");
     assert_eq!(ok["card"]["state"], "in_progress");
 }
+
+#[tokio::test]
+async fn a_human_can_close_work_they_did_themselves() {
+    let (app, agent, human) = fixture();
+    call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards",
+        Some(&agent),
+        Some(json!({ "id": "by-hand", "title": "Fixed by hand" })),
+    )
+    .await;
+
+    // An agent token may not use the human path.
+    let (status, refused) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards/by-hand/commands",
+        Some(&agent),
+        Some(json!({ "kind": "human_done", "expected_version": 1, "event_id": "h1", "reason": "sneaky" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+
+    // The human closes it, and the acceptance is recorded in the same act.
+    let (status, closed) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards/by-hand/commands",
+        Some(&human),
+        Some(json!({ "kind": "human_done", "expected_version": 1, "event_id": "h2", "reason": "wrote it myself" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{closed}");
+    assert_eq!(closed["card"]["state"], "done");
+    assert!(closed["card"]["verified_at"].as_i64().is_some(), "{closed}");
+    assert_eq!(closed["card"]["owner"], Value::Null);
+    assert_eq!(closed["event"]["kind"], "human_completed");
+    assert_eq!(closed["event"]["actor"], "human");
+
+    // And it is not a way out of `done`: reopen first.
+    let (status, again) = call(
+        app,
+        "POST",
+        "/api/v1/cards/by-hand/commands",
+        Some(&human),
+        Some(json!({ "kind": "human_done", "expected_version": 2, "event_id": "h3", "reason": "again" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{again}");
+}

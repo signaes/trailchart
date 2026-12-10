@@ -166,6 +166,21 @@ fn execute(cli: Cli) -> Result<(), CliError> {
             emit(json, &outcome, || render::outcome(&outcome, now))?;
         }
 
+        Cmd::HumanDone {
+            id,
+            reason,
+            version,
+        } => {
+            let expected = expected_version(&mut *backend, &id, version)?;
+            let outcome = backend.apply(
+                &Actor::Human,
+                &id,
+                &Command::human_done(&reason, expected),
+                &event_id,
+            )?;
+            emit(json, &outcome, || render::outcome(&outcome, now))?;
+        }
+
         Cmd::Done {
             id,
             agent,

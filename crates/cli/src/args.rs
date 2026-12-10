@@ -147,6 +147,18 @@ pub enum Cmd {
         version: Option<u64>,
     },
 
+    /// Close a card you did yourself: completion and acceptance in one step.
+    HumanDone {
+        /// Card id.
+        id: String,
+        /// What you did. Mandatory: it is the only record of the work.
+        #[arg(long)]
+        reason: String,
+        /// Version you believe the card has.
+        #[arg(long)]
+        version: Option<u64>,
+    },
+
     /// Finish a card. It still needs human verification.
     Done {
         /// Card id.

@@ -175,6 +175,15 @@ pub fn command_body(command: &Command, event_id: &str) -> Value {
             "expected_version": expected_version,
             "event_id": event_id,
         }),
+        Command::HumanDone {
+            reason,
+            expected_version,
+        } => json!({
+            "kind": "human_done",
+            "reason": reason,
+            "expected_version": expected_version,
+            "event_id": event_id,
+        }),
         Command::Verify { expected_version } => json!({
             "kind": "verify",
             "expected_version": expected_version,
