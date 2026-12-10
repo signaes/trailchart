@@ -275,4 +275,9 @@ expect_contains 'claimed' "$bin/tt" events --card e2e-0002 --actor agent:hermes
 expect_exit 0 "$bin/tt" events --since 1h --limit 5
 expect_exit 3 "$bin/tt" log e2e-9999
 
+# The manual lives in the binary: no database, no token, no server.
+expect_contains '## errors' env -u TT_SERVER -u TT_TOKEN -u TT_DB TT_DB=/nonexistent/none.db "$bin/tt" man
+expect_contains 'someone moved the card' "$bin/tt" man errors
+expect_exit 1 "$bin/tt" man nope
+
 echo "e2e ok"

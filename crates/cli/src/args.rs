@@ -353,6 +353,13 @@ pub enum Cmd {
         id: String,
     },
 
+    /// The manual for agents: the whole contract, from the binary.
+    Man {
+        /// One section (lifecycle, verbs, states, errors, log, files, tokens,
+        /// rules); without it, the whole manual.
+        section: Option<String>,
+    },
+
     /// Manage agent tokens.
     Token {
         /// What to do.

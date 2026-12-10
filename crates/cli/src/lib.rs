@@ -7,6 +7,7 @@
 mod args;
 mod backend;
 mod error;
+mod man;
 mod render;
 pub mod repo;
 mod util;
@@ -206,6 +207,13 @@ pub fn run() -> ExitCode {
 }
 
 fn execute(cli: Cli) -> Result<(), CliError> {
+    // `tt man` answers without a board: no database, no token, no server. It is
+    // handled before anything opens one, so it works on a machine that has never
+    // run `tt init` — which is exactly the machine an agent may be on.
+    if let Cmd::Man { section } = &cli.cmd {
+        print!("{}", man::render(section.as_deref())?);
+        return Ok(());
+    }
     let json = cli.json;
     let db = cli.db.clone().unwrap_or_else(util::default_db_path);
     // An empty TT_SERVER means "no server", so `TT_SERVER= tt ...` works.
@@ -232,6 +240,9 @@ fn execute(cli: Cli) -> Result<(), CliError> {
     let event_id = cli.event_id.clone().unwrap_or_else(util::event_id);
 
     match cli.cmd {
+        // Answered before a backend existed; unreachable here by construction.
+        Cmd::Man { .. } => {}
+
         Cmd::Init => {
             Store::open(&db)?;
             if json {
