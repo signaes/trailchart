@@ -116,6 +116,28 @@ An unknown project is an error (`no project 'ghost'`, exit 3), never created on
 the fly: a typo must not fork the board. Card ids stay globally unique, so a
 repository can namespace its cards by prefixing them with the project slug.
 
+## Card files
+
+A card can live in a repository as a file: TOML front matter for the facts,
+markdown for the prose. `CardDoc` renders it canonically, so a write that changes
+nothing produces no diff, and the layout is fixed by the struct:
+
+```text
++++
+id = "demo-0007"
+title = "Fold the 404 message into the protocol crate"
+state = "idle"
+created = "2026-12-10T11:00:00Z"
++++
+
+The remote backend prints the message twice.
+```
+
+`state` in the file is the repository's intent (`idle` means ready); `owner`,
+`attempts` and `verified_at` are written by `tt pull` and never by hand. `check`
+refuses a file whose id does not match its project directory, whose blocked state
+has no reason, or whose acceptance predates completion.
+
 ## Crates
 
 | Crate | Owns | May depend on |

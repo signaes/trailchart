@@ -5,10 +5,14 @@
 //! enough for the CLI and the server to be built, versioned and deployed apart,
 //! and it is the reason both sides cannot drift: there is one definition.
 
+mod card_doc;
 mod command;
 mod error;
+mod stamp;
 mod view;
 
+pub use card_doc::{CardDoc, CardMeta, DocError};
 pub use command::{CommandRequest, CreateCard, RequestError, ValidatedCommand};
 pub use error::ErrorBody;
+pub use stamp::{format as format_stamp, parse as parse_stamp};
 pub use view::{Board, CardView, Outcome, Project};
