@@ -57,6 +57,25 @@ card ids (`demo-0007`). Three rules hold the model together:
 
 `--project` narrows any read, and `TT_PROJECT` pins it for a session.
 
+## Work starts on the board
+
+New work begins as a card, never as an edit. Before the first line of code: a card
+exists in `trailchart/trailchart/cards/` (this repository's own board) with the
+intent in its body, the plan when the work needs one, and the acceptance in words a
+reviewer can check. The card's id is what the commit message cites.
+
+The order matters because the board is the thing being dogfooded: a change that
+skipped the card is a change nobody can trace to a commitment, and a card that was
+never closed is a lie the log will repeat.
+
+```sh
+tt --project trailchart new --title "<what changes>" --body "<why, and how you will know it worked>"
+tt --project trailchart claim <id> --as <agent>
+# ... work, renewing as you go ...
+tt --project trailchart done <id> --reason "<what you did, and the test that proves it>"
+tt --project trailchart pull --dir .     # write the board's state back into the file
+```
+
 ## Language rules
 
 - Identifiers, parameters, flags, file names and **code comments in English**.

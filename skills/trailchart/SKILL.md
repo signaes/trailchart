@@ -1,0 +1,74 @@
+---
+name: trailchart
+description: "Coordinate work through the trailchart board with tt."
+version: 0.1.0
+metadata:
+  hermes:
+    tags: [coordination, work-queue, cli, agents]
+---
+
+# Working through a trailchart board
+
+## When to Use
+
+- More than one agent, or an agent and a human, work on the same set of tasks.
+- Work must survive an agent dying mid-task (a claim that expires) instead of
+  being silently abandoned.
+- Something has to be trusted as *done* — finished by an agent is not accepted
+  by a human.
+
+## The loop
+
+```sh
+export TT_AGENT=<your name>
+export TT_SERVER=https://tt.example.com   # omit for a local board (`tt init`)
+export TT_TOKEN=tt_...                    # one per agent, shown once
+
+tt status                      # what needs attention, in order
+tt take                        # reclaim lapsed leases, claim the longest-idle card
+tt claim <id> --lease 3600     # or a specific card; renew before the lease lapses
+tt renew <id> --lease 3600     # heartbeat: state, owner and attempts hold
+tt block <id> --on human --reason "<the decision you need>"
+tt done <id> --reason "<what you did, and the test that proves it>"
+tt show <id>                   # read before you write: this is your version
+tt log <id>                    # every record: who, when, how long in each state
+```
+
+## Rules that decide whether the board is trustworthy
+
+- **`done` is not accepted.** Only a human `verify` sets `verified_at`. Never
+  report work as accepted when all you did was finish it.
+- **Renew, or release.** A claim carries a lease; when it lapses the card returns
+  to the pool and `attempts` records that someone tried. Renewing is not progress
+  and never counts as an attempt.
+- **Exit 2 means someone moved the card.** `tt show` again, retry with the version
+  you just read. Never retry with a stale `--version`; pin `--event-id` when a call
+  might have been applied before the network dropped.
+- **`tt human-done` is for humans**, for work done by hand: it closes the card and
+  records the acceptance in one act. An agent that runs it gets exit 7.
+- Exit codes: `0` ok, `1` usage, `2` conflict, `3` not found, `4` rejected,
+  `5` transport or database, `6` bad token, `7` forbidden. Branch on them.
+
+## Cards in a repository
+
+A project can also live as files — `trailchart/<project>/board.toml` plus
+`cards/NNNN.md` — so the plan is reviewed and versioned next to the code:
+
+```sh
+tt export --project <slug> --dir .   # write the cards the board holds
+tt new --title "<work>"              # board first, then the file
+tt import --dir .                    # create cards the board has never seen
+tt pull --dir .                      # board -> files: state, owner, attempts
+tt push --dir .                      # files -> board: at most one command per card
+tt check --dir .                     # refuses a malformed or inconsistent file
+```
+
+The file carries **intent**; the board carries **what is true** (owner, lease,
+attempts, acceptance). A lease, a token or the event log never enters git — git
+has neither a clock nor an identity to enforce them.
+
+## The full contract
+
+`tt man` prints the complete agent manual from the binary, offline and without a
+database: lifecycle, verbs, states, errors, the log, the file workflow, tokens.
+`tt man <section>` prints one section.
