@@ -8,7 +8,7 @@
 //! two transitions that nobody asked for.
 
 use crate::card::{BlockedOn, Card, CardState};
-use crate::id::AgentId;
+use crate::id::{AgentId, CardId};
 use crate::machine::{Actor, Command};
 
 /// What a card file wants.
@@ -20,6 +20,12 @@ pub struct Intent<'a> {
     pub blocked_on: Option<BlockedOn>,
     /// Why it is blocked; mandatory when blocked.
     pub blocked_reason: Option<&'a str>,
+    /// The card it waits for; mandatory when blocked on a dependency.
+    ///
+    /// A block command carries one id, so a file naming several dependencies
+    /// contributes its first one here; the rest wait for a command that can
+    /// hold a set.
+    pub depends_on: Option<CardId>,
     /// Lease to ask for when claiming.
     pub lease: i64,
     /// Reason recorded on transitions that carry one.
@@ -120,13 +126,27 @@ pub fn reconcile(intent: &Intent<'_>, board: &Snapshot, actor: &Actor) -> Decisi
     }
 }
 
-/// A file that says `blocked` must also say why; guessing is not reconciliation.
+/// A file that says `blocked` must also say why, and one blocked on a
+/// dependency must name the card it waits for; guessing is not reconciliation.
 fn park(intent: &Intent<'_>, version: u64) -> Decision {
     use Decision::{Send, Stuck};
-    match (intent.blocked_on, intent.blocked_reason) {
-        (Some(on), Some(reason)) if !reason.trim().is_empty() => {
-            Send(Command::block(on, reason, None, version))
+    let (on, reason) = match (intent.blocked_on, intent.blocked_reason) {
+        (Some(on), Some(reason)) if !reason.trim().is_empty() => (on, reason),
+        _ => {
+            return Stuck(
+                "state is blocked but the file has no blocked_on/blocked_reason".to_owned(),
+            );
         }
-        _ => Stuck("state is blocked but the file has no blocked_on/blocked_reason".to_owned()),
+    };
+    // A block command carries one id, so a dependency block needs one here.
+    if on == BlockedOn::Dependency && intent.depends_on.is_none() {
+        return Stuck("state is blocked on a dependency but the file has no depends_on".to_owned());
     }
+    // A dependency id without a dependency block would be refused by the board
+    // anyway; the file's blocker is what decides.
+    let depends_on = match on {
+        BlockedOn::Dependency => intent.depends_on.clone(),
+        _ => None,
+    };
+    Send(Command::block(on, reason, depends_on, version))
 }

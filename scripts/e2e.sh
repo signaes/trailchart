@@ -214,6 +214,14 @@ expect_contains 'state.*done' "$bin/tt" show e2e-0002 --json
 printf '+++\nid = "e2e-0003"\ntitle = "written in the editor"\nstate = "blocked"\nblocked_on = "human"\nblocked_reason = "which host?"\ncreated = "2026-12-10T11:00:00Z"\n+++\n\nprose\n' >"$work/repo/trailchart/e2e/cards/e2e-0003.md"
 expect_contains 'pushed 1 cards' "$bin/tt" --project e2e push --as hermes --dir "$work/repo"
 expect_contains 'blocked_reason.*which host' "$bin/tt" show e2e-0003 --json
+# A block on a dependency records the card it waits for: the push carries the
+# id from the file instead of dropping it, and the board names it back.
+printf '+++\nid = "e2e-0004"\ntitle = "waits for the first card"\nstate = "idle"\ncreated = "2026-12-10T11:00:00Z"\n+++\n\nprose\n' >"$work/repo/trailchart/e2e/cards/e2e-0004.md"
+expect_contains 'imported 1 cards' "$bin/tt" import --dir "$work/repo"
+printf '+++\nid = "e2e-0004"\ntitle = "waits for the first card"\nstate = "blocked"\nblocked_on = "dependency"\nblocked_reason = "e2e-0001 first"\ndepends_on = ["e2e-0001"]\ncreated = "2026-12-10T11:00:00Z"\n+++\n\nprose\n' >"$work/repo/trailchart/e2e/cards/e2e-0004.md"
+expect_contains 'pushed 1 cards' "$bin/tt" --project e2e push --as hermes --dir "$work/repo"
+expect_contains 'blocked_on.*dependency' "$bin/tt" show e2e-0004 --json
+expect_contains 'depends_on.*e2e-0001' "$bin/tt" show e2e-0004 --json
 # Asking for something the board cannot do from here is reported, not forced.
 printf '+++\nid = "e2e-0003"\ntitle = "written in the editor"\nstate = "done"\ncreated = "2026-12-10T11:00:00Z"\n+++\n\nprose\n' >"$work/repo/trailchart/e2e/cards/e2e-0003.md"
 expect_exit 4 "$bin/tt" --project e2e push --as hermes --dir "$work/repo"

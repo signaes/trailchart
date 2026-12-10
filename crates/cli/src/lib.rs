@@ -409,6 +409,13 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                         state: doc.meta.state,
                         blocked_on: doc.meta.blocked_on.as_deref().and_then(BlockedOn::parse),
                         blocked_reason: doc.meta.blocked_reason.as_deref(),
+                        // One id travels; a file naming several contributes the
+                        // first, and `check` has already refused malformed ones.
+                        depends_on: doc
+                            .meta
+                            .depends_on
+                            .first()
+                            .and_then(|id| CardId::parse(id.clone()).ok()),
                         lease: 1800,
                         why: &why,
                     };

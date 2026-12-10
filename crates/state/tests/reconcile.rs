@@ -2,23 +2,30 @@
 //! combination, and the one thing pushing it must do.
 
 use trailchart_state::{
-    Actor, AgentId, BlockedOn, CardState, Decision, Intent, Snapshot, reconcile,
+    Actor, AgentId, BlockedOn, CardId, CardState, Command, Decision, Intent, Snapshot, reconcile,
 };
 
 const ME: &str = "hermes";
 const OTHER: &str = "opencode";
+const REASON: &str = "waiting on a decision";
+const WHY: &str = "pushed from the repository";
 
 fn agent(name: &str) -> Actor {
     Actor::Agent(AgentId::parse(name.to_owned()).expect("valid agent id"))
+}
+
+fn card_id(raw: &str) -> CardId {
+    CardId::parse(raw.to_owned()).expect("valid card id")
 }
 
 fn intent(state: CardState) -> Intent<'static> {
     Intent {
         state,
         blocked_on: Some(BlockedOn::Human),
-        blocked_reason: Some("waiting on a decision"),
+        blocked_reason: Some(REASON),
+        depends_on: None,
         lease: 600,
-        why: "pushed from the repository",
+        why: WHY,
     }
 }
 
@@ -96,44 +103,57 @@ fn the_whole_table_agrees() {
 fn the_table_covers_every_state_pair() {
     // Nothing panics and nothing is silent for any pair, holder or actor.
     let me = agent(ME);
+    let human = Actor::Human;
+    let parked = Intent {
+        blocked_on: Some(BlockedOn::Dependency),
+        depends_on: Some(card_id("demo-0002")),
+        ..intent(CardState::Blocked)
+    };
     for intent_state in CardState::ALL {
         for board_state in CardState::ALL {
             for owner in [None, Some(ME), Some(OTHER)] {
-                let _ = outcome(intent_state, board_state, owner, &me);
-                let _ = outcome(intent_state, board_state, owner, &Actor::Human);
+                for actor in [&me, &human] {
+                    let _ = outcome(intent_state, board_state, owner, actor);
+                    let _ = reconcile(&parked, &board(board_state, owner), actor);
+                }
             }
         }
     }
 }
 
 #[test]
-fn a_claim_carries_the_lease_and_a_block_carries_the_reason() {
+fn a_block_carries_the_reason_and_the_dependency_the_file_names() {
     let me = agent(ME);
-    let intent = Intent {
-        state: CardState::InProgress,
-        blocked_on: None,
-        blocked_reason: None,
-        lease: 900,
-        why: "pushed",
-    };
-    match reconcile(&intent, &board(CardState::Idle, None), &me) {
-        Decision::Send(command) => assert_eq!(command, trailchart_state::Command::claim(900, 7)),
-        other => panic!("expected a claim, got {other:?}"),
+    // One command carries one id, so the dependency is the file's first one.
+    let cases = [
+        (BlockedOn::Human, None),
+        (BlockedOn::SelfPause, None),
+        (BlockedOn::Dependency, Some("demo-0002")),
+    ];
+    for (on, dep) in cases {
+        let parked = Intent {
+            blocked_on: Some(on),
+            depends_on: dep.map(card_id),
+            ..intent(CardState::Blocked)
+        };
+        let chosen = dep.map(card_id);
+        match reconcile(&parked, &board(CardState::Idle, None), &me) {
+            Decision::Send(command) => {
+                assert_eq!(command, Command::block(on, REASON, chosen, 7), "{on:?}");
+            }
+            other => panic!("expected a block, got {other:?}"),
+        }
     }
+}
 
-    let parking = Intent {
-        state: CardState::Blocked,
-        blocked_on: Some(BlockedOn::Dependency),
-        blocked_reason: Some("needs demo-0002"),
-        lease: 600,
-        why: "pushed",
-    };
-    match reconcile(&parking, &board(CardState::Idle, None), &me) {
-        Decision::Send(command) => assert_eq!(
-            command,
-            trailchart_state::Command::block(BlockedOn::Dependency, "needs demo-0002", None, 7)
-        ),
-        other => panic!("expected a block, got {other:?}"),
+#[test]
+fn a_claim_carries_the_lease() {
+    let me = agent(ME);
+    let mut claiming = intent(CardState::InProgress);
+    claiming.lease = 900;
+    match reconcile(&claiming, &board(CardState::Idle, None), &me) {
+        Decision::Send(command) => assert_eq!(command, Command::claim(900, 7)),
+        other => panic!("expected a claim, got {other:?}"),
     }
 }
 
@@ -141,14 +161,26 @@ fn a_claim_carries_the_lease_and_a_block_carries_the_reason() {
 fn a_block_without_a_reason_is_refused_rather_than_guessed() {
     let me = agent(ME);
     let vague = Intent {
-        state: CardState::Blocked,
         blocked_on: None,
         blocked_reason: None,
-        lease: 600,
-        why: "pushed",
+        ..intent(CardState::Blocked)
     };
     match reconcile(&vague, &board(CardState::Idle, None), &me) {
         Decision::Stuck(why) => assert!(why.contains("blocked_on"), "{why}"),
+        other => panic!("expected stuck, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_dependency_block_without_an_id_is_refused_rather_than_guessed() {
+    let me = agent(ME);
+    let vague = Intent {
+        blocked_on: Some(BlockedOn::Dependency),
+        depends_on: None,
+        ..intent(CardState::Blocked)
+    };
+    match reconcile(&vague, &board(CardState::Idle, None), &me) {
+        Decision::Stuck(why) => assert!(why.contains("depends_on"), "{why}"),
         other => panic!("expected stuck, got {other:?}"),
     }
 }
