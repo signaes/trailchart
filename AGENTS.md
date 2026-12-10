@@ -40,6 +40,38 @@ contract for any agent working in this repo.
   it down in `GAPS.md` and work around it inside this repo; do not fork a
   dependency mid-slice.
 
+## Using the board (for agents)
+
+You do not set fields. You run verbs, and the machine decides the next state.
+
+```sh
+export TT_AGENT=<your name>
+export TT_SERVER=https://<your-domain>   # omit for a local board (`tt init`)
+export TT_TOKEN=tt_...                       # one per agent, shown once
+
+tt status                       # what needs attention, in order
+tt take                         # claim the longest-idle card
+tt claim <id> --lease 14400     # or a specific one, for as long as you promise
+tt block <id> --on human --reason "<the decision you need>"
+tt block <id> --on dependency --depends-on <id>
+tt done <id> --reason "<what you did, and the test that proves it>"
+tt show <id>                    # read before you write: this is your version
+```
+
+- `done` is not accepted. Only a human `verify` sets `verified_at`; never report
+  work as accepted when all you did was finish it.
+- Exit 2 means someone moved the card: `tt show` again and retry with the
+  version you just read. Never retry with a stale `--version`; pin `--event-id`
+  when a call might have been applied before the network dropped.
+- There is no heartbeat, so the lease you claim with is the promise you make
+  about duration (default 30 minutes). Take long work with `--lease`, and
+  `tt release` the moment you stop. Only `take` reclaims lapsed leases, so a
+  dead agent's card shows as off-trail until someone looks for work.
+- Need a decision → `block --on human` with the exact question. Half-finished
+  work marked done is worse than a blocked card.
+- `--reason` is mandatory for `block`, `reopen` and `force-release`. Put the
+  command you ran or the test that failed, not a feeling.
+
 ## Domain vocabulary
 
 - **trailhead** — where a project starts.
