@@ -319,6 +319,11 @@ fn events_can_be_narrowed_by_actor_and_instant() {
     );
     // Zero means every row, whatever the table holds.
     assert_eq!(store.events(None, None, None, 0).unwrap().len(), 2);
+    // Every stored event carries its own identifier, and newer means larger:
+    // that is what makes one transition citable on its own.
+    let all = store.events(None, None, None, 0).unwrap();
+    let (newest, oldest) = (all[0].seq.expect("stored"), all[1].seq.expect("stored"));
+    assert!(newest > oldest, "{newest} should be after {oldest}");
 }
 
 #[test]

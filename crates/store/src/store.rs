@@ -492,6 +492,7 @@ impl RawCard {
 }
 
 struct RawEvent {
+    seq: i64,
     card: String,
     kind: String,
     actor: String,
@@ -505,6 +506,10 @@ struct RawEvent {
 impl RawEvent {
     fn to_event(&self) -> Result<CardEvent, StoreError> {
         Ok(CardEvent {
+            seq: Some(
+                u64::try_from(self.seq)
+                    .map_err(|_| StoreError::Corrupt("event seq out of range".to_owned()))?,
+            ),
             card: parse_card_id(&self.card)?,
             kind: EventKind::parse(&self.kind)
                 .ok_or_else(|| StoreError::Corrupt(format!("unknown event '{}'", self.kind)))?,
@@ -542,6 +547,7 @@ fn raw_from_row(row: &Row<'_>) -> rusqlite::Result<RawCard> {
 
 fn raw_event_from_row(row: &Row<'_>) -> rusqlite::Result<RawEvent> {
     Ok(RawEvent {
+        seq: row.get("seq")?,
         card: row.get("card")?,
         kind: row.get("kind")?,
         actor: row.get("actor")?,

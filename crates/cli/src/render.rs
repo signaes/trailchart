@@ -134,8 +134,13 @@ pub fn history(events: &[CardEvent], now: i64) -> String {
             .unwrap_or_default();
         let _ = writeln!(
             out,
-            "{}  {:>8}  {:<15} {:<26} {:<15} {:>7}{reason}",
+            "{}  {:>8}  {:<7} {:<15} {:<26} {:<15} {:>7}{reason}",
             trailchart_protocol::format_stamp(event.at),
+            // `#-` for the synthesized creation: it is not a stored record.
+            event
+                .seq
+                .map(|seq| format!("#{seq}"))
+                .unwrap_or_else(|| "#-".to_owned()),
             util::age(event.at, now),
             event.kind.as_str(),
             // Nothing precedes creation, so there is no state to leave.
@@ -261,6 +266,7 @@ mod tests {
         reason: Option<&str>,
     ) -> CardEvent {
         CardEvent {
+            seq: Some(1),
             card: CardId::parse("demo-0001").unwrap(),
             kind,
             actor: "agent:hermes".to_owned(),

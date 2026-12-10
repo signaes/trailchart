@@ -123,6 +123,8 @@ fn with_created(view: &CardView, mut events: Vec<CardEvent>) -> Vec<CardEvent> {
         return events;
     }
     let created = CardEvent {
+        // Not a stored record, so it has no sequence number.
+        seq: None,
         card: CardId::parse(&view.id)
             .map_err(|_| ())
             .expect("a card on the board has a valid id"),

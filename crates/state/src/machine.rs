@@ -353,6 +353,10 @@ impl fmt::Display for EventKind {
 /// One accepted transition, ready to be persisted next to the card.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CardEvent {
+    /// The record's own identifier: the database sequence number, assigned by the
+    /// store on the way in. `None` for an event the domain produces (it is not
+    /// stored yet) and for the synthesized `created` row, which is not a record.
+    pub seq: Option<u64>,
     /// Which card moved.
     pub card: CardId,
     /// What happened.
@@ -663,6 +667,7 @@ pub fn apply(
         .map_err(TransitionError::InvalidCard)?;
 
     let event = CardEvent {
+        seq: None,
         card: next.id.clone(),
         kind,
         actor: actor.label(),
@@ -697,6 +702,7 @@ pub fn settle(card: &Card, now: Timestamp) -> Result<Option<Transition>, Transit
         .map_err(TransitionError::InvalidCard)?;
 
     let event = CardEvent {
+        seq: None,
         card: next.id.clone(),
         kind: EventKind::LeaseExpired,
         actor: Actor::System.label(),

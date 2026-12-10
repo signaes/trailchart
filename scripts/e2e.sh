@@ -227,6 +227,9 @@ expect_contains '20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]' "$bin
 expect_contains 'agent:hermes' "$bin/tt" log e2e-0002
 # JSON carries both: the epoch for machines, the instant for whoever reads it.
 expect_contains 'at_iso.*T[0-9][0-9]:[0-9][0-9]' "$bin/tt" log e2e-0002 --json
+# Every stored transition has its own identifier; the synthesized creation does not.
+expect_contains 'seq.*[0-9]' "$bin/tt" log e2e-0002 --json
+expect_contains '#[0-9]' "$bin/tt" log e2e-0002
 expect_contains 'version' "$bin/tt" log e2e-0002 --json
 # A log that ends without saying so would be a lie: `show` points at `log`.
 expect_contains 'older transitions' "$bin/tt" show e2e-0002 --events 1
