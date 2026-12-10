@@ -228,6 +228,8 @@ async fn replaying_an_event_id_changes_nothing() {
         .map(|event| event["kind"].as_str().unwrap_or_default())
         .collect();
     assert_eq!(kinds, vec!["claimed", "created"]);
+    // The creation names its author: the token that asked for the card.
+    assert_eq!(events[1]["actor"], "agent:hermes");
 }
 
 #[tokio::test]
