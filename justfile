@@ -10,6 +10,19 @@ check:
 test:
     cargo test --workspace
 
+# Start a real server and drive the real CLI against a temp database.
+e2e:
+    ./scripts/e2e.sh
+
+# Build the release binaries.
+release:
+    cargo build --release
+
+# Install the binaries and the `tt` alias into ~/.local/bin.
+install: release
+    install -m755 target/release/trailchart target/release/trailchartd ~/.local/bin/
+    ln -sf trailchart ~/.local/bin/tt
+
 # Run Clippy with warnings denied.
 lint:
     cargo clippy --workspace --all-targets -- -D warnings

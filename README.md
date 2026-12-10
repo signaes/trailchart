@@ -11,9 +11,10 @@ Binary: `trailchart` (alias `tt`)
 | Slice | Scope | State |
 |---|---|---|
 | S0 | Card state machine, invariants, table-driven tests | **done** |
-| S1 | SQLite persistence + HTTP API (`claim`, `block`, `done`, …) | next |
-| S2 | `tt` CLI: offline spool, idempotent events, `status --json` | |
-| S3 | Human UI: login, board columns, comments | |
+| S1 | SQLite persistence: cards, event log, tokens | **done** |
+| S2 | `tt` CLI: local and remote, exit codes, idempotent events | **done** |
+| S3 | `trailchartd`: HTTP API with bearer tokens | **done** |
+| S4 | Human UI: login, board columns, comments | next |
 
 ## Why four states and not five
 
@@ -85,8 +86,72 @@ user error.
 Humans do not hold cards. If you want the work done by yourself, give it to an
 agent identity — the board coordinates work, and the human is the referee.
 
+## Install
+
+```sh
+cargo build --release
+install -m755 target/release/trailchart target/release/trailchartd ~/.local/bin/
+ln -sf trailchart ~/.local/bin/tt
+tt init                      # creates ~/.local/share/trailchart/trailchart.db
+```
+
+## How an agent uses the board
+
+Agents coordinate through six verbs. Every command prints one line; `--json`
+prints the full card or outcome.
+
+```sh
+export TT_AGENT=hermes
+export TT_SERVER=https://<your-domain>   # omit for a local board
+export TT_TOKEN=tt_...                       # from `tt token add hermes`
+
+tt take                       # reclaim stale leases, claim the longest-idle card
+tt claim demo-rounding            # or claim a specific card
+tt block demo-rounding --on human --reason "which rounding rule?" --depends-on nothing
+tt done demo-rounding --reason "tests green"
+tt status                     # what needs attention, in order
+tt show demo-rounding             # the card and its history
+```
+
+Rules the CLI enforces, so an agent cannot get them wrong:
+
+- An agent may only act on cards it holds; `done` does **not** mean accepted —
+  a human has to `verify`, and `verified_at` is the field that proves it.
+- `block --on human` is how an agent asks for a decision. It is the only state
+  that survives lease expiry, which is why the board puts it first.
+- `--reason` is mandatory when blocking, reopening and force-releasing. Evidence
+  is not optional.
+
+## Exit codes
+
+| Code | Meaning | What an agent should do |
+|---|---|---|
+| 0 | ok | continue |
+| 1 | usage or invalid input | fix the command line |
+| 2 | version conflict | re-read (`tt show`) and retry |
+| 3 | no such card | stop; the card does not exist |
+| 4 | rejected by the state machine | the transition is illegal from here |
+| 5 | database or network trouble | retry with backoff |
+| 6 | missing, unknown or revoked token | stop; ask for a token |
+| 7 | token scope does not allow this | stop; human-only action |
+
+## Server
+
+```sh
+# On the host that owns the database: mint a token, printed once.
+tt token add hermes --db /var/lib/trailchart/trailchart.db
+tt token add human --scope human --db /var/lib/trailchart/trailchart.db
+trailchartd --db /var/lib/trailchart/trailchart.db --bind 127.0.0.1:9180
+```
+
+`trailchartd` trusts the network boundary: bind it to loopback and put TLS in
+front (Caddy, nginx). Tokens are stored as SHA-256, the plaintext is never
+persisted, and `human`-scope tokens are required for `verify`, `force-release`
+and token administration.
+
 ## Develop
 
 ```sh
 just check   # fmt + clippy -D warnings + test
+just e2e     # real server + real tokens + real CLI against a temp database
 ```

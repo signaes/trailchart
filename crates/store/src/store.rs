@@ -1,0 +1,521 @@
+//! SQLite persistence: cards, their event log, and agent tokens.
+//!
+//! One writer rule: only this type touches the database. The CLI and the HTTP
+//! server both go through [`Store`], so the state machine is the only way a card
+//! can change.
+
+use std::path::Path;
+
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde::{Deserialize, Serialize};
+use trailchart_state::{
+    Actor, BlockedOn, Card, CardEvent, CardId, CardState, Command, EventKind,
+    apply as apply_command, settle as settle_card,
+};
+
+use crate::error::{StoreError, classify};
+use crate::tokens::{self, Scope, TokenIdentity, TokenRow};
+use crate::view::{Board, CardView};
+
+const SCHEMA: &str = include_str!("schema.sql");
+
+/// A card after a command, plus the event that produced it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Outcome {
+    /// The card, as stored.
+    pub card: CardView,
+    /// The audit entry.
+    pub event: CardEvent,
+    /// True when this event id had already been applied and nothing changed.
+    pub replayed: bool,
+}
+
+/// The database handle.
+pub struct Store {
+    conn: Connection,
+}
+
+impl Store {
+    /// Open (or create) a database file, creating parent directories.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
+        let path = path.as_ref();
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent).map_err(|e| {
+                StoreError::Invalid(format!("cannot create {}: {e}", parent.display()))
+            })?;
+        }
+        Self::configure(Connection::open(path)?)
+    }
+
+    /// An in-memory database, for tests.
+    pub fn open_in_memory() -> Result<Self, StoreError> {
+        Self::configure(Connection::open_in_memory()?)
+    }
+
+    fn configure(conn: Connection) -> Result<Self, StoreError> {
+        // WAL keeps readers from blocking the single writer; the pragma returns
+        // a row ("wal", or "memory" for in-memory databases), so read and drop it.
+        let _: String = conn.query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))?;
+        conn.execute_batch(
+            "PRAGMA synchronous=NORMAL;
+             PRAGMA busy_timeout=5000;
+             PRAGMA foreign_keys=ON;",
+        )?;
+        conn.execute_batch(SCHEMA)?;
+        Ok(Self { conn })
+    }
+
+    /// Create a card in `idle`. Titles are required; bodies are not.
+    pub fn create(
+        &mut self,
+        id: &str,
+        title: &str,
+        body: Option<&str>,
+        now: i64,
+    ) -> Result<CardView, StoreError> {
+        let card_id = parse_card_id(id)?;
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(StoreError::Invalid("a card needs a title".to_owned()));
+        }
+        let card = Card::new(card_id, now);
+        let result = self.conn.execute(
+            "INSERT INTO cards (id, title, body, state, attempts, reopens, version, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, 0, 0, ?5, ?6, ?7)",
+            params![
+                card.id.as_str(),
+                title,
+                body,
+                card.state.as_str(),
+                card.version as i64,
+                card.created_at,
+                card.updated_at
+            ],
+        );
+        match result {
+            Ok(_) => Ok(CardView::new(
+                &card,
+                title.to_owned(),
+                body.map(str::to_owned),
+            )),
+            Err(e) if is_constraint(&e) => Err(StoreError::Duplicate(card.id.to_string())),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// One card, or `None`.
+    pub fn get(&self, id: &str) -> Result<Option<CardView>, StoreError> {
+        match load_raw(&self.conn, id)? {
+            Some(raw) => Ok(Some(raw.to_view()?)),
+            None => Ok(None),
+        }
+    }
+
+    /// Every card, newest activity first.
+    pub fn all(&self) -> Result<Vec<CardView>, StoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT * FROM cards ORDER BY updated_at DESC, id")?;
+        let rows = stmt.query_map([], raw_from_row)?;
+        let mut views = Vec::new();
+        for row in rows {
+            views.push(row?.to_view()?);
+        }
+        Ok(views)
+    }
+
+    /// The board, bucketed for a human. Reads only; does not reclaim leases.
+    pub fn board(&self, now: i64) -> Result<Board, StoreError> {
+        Ok(Board::sort(self.all()?, now))
+    }
+
+    /// Apply one command inside a transaction.
+    ///
+    /// `event_id` makes retries safe: replaying the same id returns the stored
+    /// result instead of applying the command twice.
+    pub fn apply(
+        &mut self,
+        id: &str,
+        actor: &Actor,
+        command: &Command,
+        event_id: &str,
+        now: i64,
+    ) -> Result<Outcome, StoreError> {
+        if event_id.trim().is_empty() {
+            return Err(StoreError::Invalid("event id cannot be empty".to_owned()));
+        }
+        let tx = self.conn.transaction()?;
+
+        if let Some(event) = event_by_id(&tx, event_id)? {
+            let raw = load_raw(&tx, id)?.ok_or_else(|| StoreError::NotFound(id.to_owned()))?;
+            return Ok(Outcome {
+                card: raw.to_view()?,
+                event,
+                replayed: true,
+            });
+        }
+
+        let raw = load_raw(&tx, id)?.ok_or_else(|| StoreError::NotFound(id.to_owned()))?;
+        let card = raw.to_card()?;
+        let transition = apply_command(&card, actor, command, now).map_err(classify)?;
+        let next = &transition.card;
+
+        let updated = tx.execute(
+            "UPDATE cards SET state=?1, owner=?2, lease_expires_at=?3, blocked_on=?4,
+                 blocked_reason=?5, depends_on=?6, attempts=?7, reopens=?8, version=?9,
+                 verified_at=?10, updated_at=?11
+             WHERE id=?12 AND version=?13",
+            params![
+                next.state.as_str(),
+                next.owner.as_ref().map(ToString::to_string),
+                next.lease_expires_at,
+                next.blocked_on.map(|b| b.as_str()),
+                next.blocked_reason,
+                next.depends_on.as_ref().map(ToString::to_string),
+                next.attempts as i64,
+                next.reopens as i64,
+                next.version as i64,
+                next.verified_at,
+                next.updated_at,
+                next.id.as_str(),
+                card.version as i64,
+            ],
+        )?;
+        if updated != 1 {
+            let actual = current_version(&tx, id)?.unwrap_or(card.version);
+            return Err(StoreError::Conflict {
+                expected: card.version,
+                actual,
+            });
+        }
+
+        insert_event(&tx, event_id, &transition.event)?;
+        tx.commit()?;
+
+        Ok(Outcome {
+            card: CardView::new(next, raw.title.clone(), raw.body.clone()),
+            event: transition.event,
+            replayed: false,
+        })
+    }
+
+    /// Reclaim every claim whose lease has lapsed.
+    ///
+    /// Called by the claiming path, never by the board view: seeing an
+    /// off-trail card is information, not a reason to take it away.
+    pub fn settle(&mut self, now: i64) -> Result<Vec<CardEvent>, StoreError> {
+        let tx = self.conn.transaction()?;
+        let raws = {
+            let mut stmt = tx.prepare(
+                "SELECT * FROM cards
+                 WHERE state='in_progress' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?1",
+            )?;
+            let rows = stmt.query_map([now], raw_from_row)?;
+            let mut collected = Vec::new();
+            for row in rows {
+                collected.push(row?);
+            }
+            collected
+        };
+
+        let mut events = Vec::new();
+        for raw in raws {
+            let card = raw.to_card()?;
+            let Some(transition) = settle_card(&card, now).map_err(classify)? else {
+                continue;
+            };
+            let next = &transition.card;
+            let updated = tx.execute(
+                "UPDATE cards SET state=?1, owner=NULL, lease_expires_at=NULL, version=?2, updated_at=?3
+                 WHERE id=?4 AND version=?5",
+                params![
+                    next.state.as_str(),
+                    next.version as i64,
+                    next.updated_at,
+                    next.id.as_str(),
+                    card.version as i64
+                ],
+            )?;
+            if updated == 1 {
+                let event_id = format!("lease:{}:{}", card.id, next.version);
+                insert_event(&tx, &event_id, &transition.event)?;
+                events.push(transition.event);
+            }
+        }
+        tx.commit()?;
+        Ok(events)
+    }
+
+    /// Recent events, newest first, optionally for one card.
+    pub fn events(&self, card: Option<&str>, limit: u32) -> Result<Vec<CardEvent>, StoreError> {
+        let mut events = Vec::new();
+        if let Some(card) = card {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT * FROM card_events WHERE card=?1 ORDER BY seq DESC LIMIT ?2")?;
+            for row in stmt.query_map(params![card, limit as i64], raw_event_from_row)? {
+                events.push(row?.to_event()?);
+            }
+        } else {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT * FROM card_events ORDER BY seq DESC LIMIT ?1")?;
+            for row in stmt.query_map(params![limit as i64], raw_event_from_row)? {
+                events.push(row?.to_event()?);
+            }
+        }
+        Ok(events)
+    }
+
+    /// Mint a token for an agent (or for the human), returning it once.
+    pub fn add_token(&mut self, agent: &str, scope: Scope, now: i64) -> Result<String, StoreError> {
+        tokens::identity(agent, scope).map_err(StoreError::Invalid)?;
+        let token = tokens::generate_token();
+        self.conn.execute(
+            "INSERT INTO tokens (token_hash, agent, scope, created_at) VALUES (?1, ?2, ?3, ?4)",
+            params![tokens::hash_token(&token), agent, scope.as_str(), now],
+        )?;
+        Ok(token)
+    }
+
+    /// Revoke every active token for an agent.
+    pub fn revoke_token(&mut self, agent: &str, now: i64) -> Result<usize, StoreError> {
+        Ok(self.conn.execute(
+            "UPDATE tokens SET revoked_at=?1 WHERE agent=?2 AND revoked_at IS NULL",
+            params![now, agent],
+        )?)
+    }
+
+    /// Tokens without their hashes.
+    pub fn tokens(&self) -> Result<Vec<TokenRow>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT agent, scope, created_at, revoked_at FROM tokens ORDER BY created_at",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let revoked_at: Option<i64> = row.get(3)?;
+            Ok(TokenRow {
+                agent: row.get(0)?,
+                scope: row.get(1)?,
+                created_at: row.get(2)?,
+                revoked_at,
+                active: revoked_at.is_none(),
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Resolve a presented token, or `None` if unknown or revoked.
+    pub fn authenticate(&self, token: &str) -> Result<Option<TokenIdentity>, StoreError> {
+        let hash = tokens::hash_token(token);
+        let row: Option<(String, String)> = self
+            .conn
+            .query_row(
+                "SELECT agent, scope FROM tokens WHERE token_hash=?1 AND revoked_at IS NULL",
+                [hash],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((agent, scope_raw)) = row else {
+            return Ok(None);
+        };
+        let scope = Scope::parse(&scope_raw)
+            .ok_or_else(|| StoreError::Corrupt(format!("unknown scope '{scope_raw}'")))?;
+        let identity = tokens::identity(&agent, scope).map_err(StoreError::Corrupt)?;
+        Ok(Some(identity))
+    }
+}
+
+/// A row, before its strings are validated into domain types.
+struct RawCard {
+    id: String,
+    title: String,
+    body: Option<String>,
+    state: String,
+    owner: Option<String>,
+    lease_expires_at: Option<i64>,
+    blocked_on: Option<String>,
+    blocked_reason: Option<String>,
+    depends_on: Option<String>,
+    attempts: i64,
+    reopens: i64,
+    version: i64,
+    verified_at: Option<i64>,
+    created_at: i64,
+    updated_at: i64,
+}
+
+impl RawCard {
+    fn to_card(&self) -> Result<Card, StoreError> {
+        Ok(Card {
+            id: parse_card_id(&self.id)?,
+            state: parse_state(&self.state)?,
+            owner: match &self.owner {
+                Some(owner) => Some(
+                    trailchart_state::AgentId::parse(owner.clone())
+                        .map_err(|e| StoreError::Corrupt(e.to_string()))?,
+                ),
+                None => None,
+            },
+            lease_expires_at: self.lease_expires_at,
+            blocked_on: match &self.blocked_on {
+                Some(on) => Some(
+                    BlockedOn::parse(on)
+                        .ok_or_else(|| StoreError::Corrupt(format!("unknown blocker '{on}'")))?,
+                ),
+                None => None,
+            },
+            blocked_reason: self.blocked_reason.clone(),
+            depends_on: match &self.depends_on {
+                Some(dep) => Some(parse_card_id(dep)?),
+                None => None,
+            },
+            attempts: u32::try_from(self.attempts)
+                .map_err(|_| StoreError::Corrupt("attempts out of range".to_owned()))?,
+            reopens: u32::try_from(self.reopens)
+                .map_err(|_| StoreError::Corrupt("reopens out of range".to_owned()))?,
+            version: u64::try_from(self.version)
+                .map_err(|_| StoreError::Corrupt("version out of range".to_owned()))?,
+            verified_at: self.verified_at,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+        })
+    }
+
+    fn to_view(&self) -> Result<CardView, StoreError> {
+        Ok(CardView::new(
+            &self.to_card()?,
+            self.title.clone(),
+            self.body.clone(),
+        ))
+    }
+}
+
+struct RawEvent {
+    card: String,
+    kind: String,
+    actor: String,
+    at: i64,
+    from: String,
+    to: String,
+    reason: Option<String>,
+    version: i64,
+}
+
+impl RawEvent {
+    fn to_event(&self) -> Result<CardEvent, StoreError> {
+        Ok(CardEvent {
+            card: parse_card_id(&self.card)?,
+            kind: EventKind::parse(&self.kind)
+                .ok_or_else(|| StoreError::Corrupt(format!("unknown event '{}'", self.kind)))?,
+            actor: self.actor.clone(),
+            at: self.at,
+            from: parse_state(&self.from)?,
+            to: parse_state(&self.to)?,
+            reason: self.reason.clone(),
+            version: u64::try_from(self.version)
+                .map_err(|_| StoreError::Corrupt("event version out of range".to_owned()))?,
+        })
+    }
+}
+
+fn raw_from_row(row: &Row<'_>) -> rusqlite::Result<RawCard> {
+    Ok(RawCard {
+        id: row.get("id")?,
+        title: row.get("title")?,
+        body: row.get("body")?,
+        state: row.get("state")?,
+        owner: row.get("owner")?,
+        lease_expires_at: row.get("lease_expires_at")?,
+        blocked_on: row.get("blocked_on")?,
+        blocked_reason: row.get("blocked_reason")?,
+        depends_on: row.get("depends_on")?,
+        attempts: row.get("attempts")?,
+        reopens: row.get("reopens")?,
+        version: row.get("version")?,
+        verified_at: row.get("verified_at")?,
+        created_at: row.get("created_at")?,
+        updated_at: row.get("updated_at")?,
+    })
+}
+
+fn raw_event_from_row(row: &Row<'_>) -> rusqlite::Result<RawEvent> {
+    Ok(RawEvent {
+        card: row.get("card")?,
+        kind: row.get("kind")?,
+        actor: row.get("actor")?,
+        at: row.get("at")?,
+        from: row.get("from_state")?,
+        to: row.get("to_state")?,
+        reason: row.get("reason")?,
+        version: row.get("version")?,
+    })
+}
+
+fn load_raw(conn: &Connection, id: &str) -> Result<Option<RawCard>, StoreError> {
+    Ok(conn
+        .query_row("SELECT * FROM cards WHERE id=?1", [id], raw_from_row)
+        .optional()?)
+}
+
+fn current_version(conn: &Connection, id: &str) -> Result<Option<u64>, StoreError> {
+    let version: Option<i64> = conn
+        .query_row("SELECT version FROM cards WHERE id=?1", [id], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    Ok(version.and_then(|v| u64::try_from(v).ok()))
+}
+
+fn event_by_id(conn: &Connection, event_id: &str) -> Result<Option<CardEvent>, StoreError> {
+    let raw = conn
+        .query_row(
+            "SELECT * FROM card_events WHERE event_id=?1",
+            [event_id],
+            raw_event_from_row,
+        )
+        .optional()?;
+    match raw {
+        Some(raw) => Ok(Some(raw.to_event()?)),
+        None => Ok(None),
+    }
+}
+
+fn insert_event(conn: &Connection, event_id: &str, event: &CardEvent) -> Result<(), StoreError> {
+    conn.execute(
+        "INSERT INTO card_events (event_id, card, kind, actor, at, from_state, to_state, reason, version)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            event_id,
+            event.card.as_str(),
+            event.kind.as_str(),
+            event.actor,
+            event.at,
+            event.from.as_str(),
+            event.to.as_str(),
+            event.reason,
+            event.version as i64
+        ],
+    )?;
+    Ok(())
+}
+
+fn parse_state(raw: &str) -> Result<CardState, StoreError> {
+    CardState::parse(raw).ok_or_else(|| StoreError::Corrupt(format!("unknown state '{raw}'")))
+}
+
+fn parse_card_id(raw: &str) -> Result<CardId, StoreError> {
+    CardId::parse(raw).map_err(|e| StoreError::Invalid(e.to_string()))
+}
+
+fn is_constraint(err: &rusqlite::Error) -> bool {
+    matches!(
+        err,
+        rusqlite::Error::SqliteFailure(e, _) if e.code == rusqlite::ErrorCode::ConstraintViolation
+    )
+}

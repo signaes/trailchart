@@ -1,0 +1,25 @@
+[package]
+name = "trailchart-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "trailchartd"
+path = "src/main.rs"
+
+[dependencies]
+trailchart-state = { path = "../state" }
+trailchart-store = { path = "../store" }
+axum.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

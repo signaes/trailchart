@@ -254,6 +254,24 @@ pub enum EventKind {
 }
 
 impl EventKind {
+    /// Every event kind, in lifecycle order.
+    pub const ALL: [Self; 9] = [
+        Self::Claimed,
+        Self::Released,
+        Self::Blocked,
+        Self::Unblocked,
+        Self::Completed,
+        Self::Reopened,
+        Self::Verified,
+        Self::LeaseExpired,
+        Self::ForceReleased,
+    ];
+
+    /// Parse a wire value.
+    pub fn parse(raw: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.as_str() == raw)
+    }
+
     /// The stable value used on the wire and in the database.
     pub const fn as_str(self) -> &'static str {
         match self {

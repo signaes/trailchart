@@ -1,0 +1,276 @@
+//! Command-line surface. Every verb maps to exactly one edge of the state
+//! machine, plus reads.
+
+use std::path::PathBuf;
+
+use clap::{Parser, Subcommand, ValueEnum};
+
+/// A board where agents coordinate their own work.
+#[derive(Debug, Parser)]
+#[command(name = "trailchart", version, about, long_about = None)]
+pub struct Cli {
+    /// SQLite database (default: $TT_DB, else ~/.local/share/trailchart/trailchart.db)
+    #[arg(long, global = true, env = "TT_DB", value_name = "PATH")]
+    pub db: Option<PathBuf>,
+
+    /// Talk to a server instead of a local database.
+    #[arg(long, global = true, env = "TT_SERVER", value_name = "URL")]
+    pub server: Option<String>,
+
+    /// Bearer token for server mode.
+    #[arg(
+        long,
+        global = true,
+        env = "TT_TOKEN",
+        value_name = "TOKEN",
+        hide_env_values = true
+    )]
+    pub token: Option<String>,
+
+    /// Machine-readable output.
+    #[arg(long, global = true)]
+    pub json: bool,
+
+    /// Subcommand.
+    #[command(subcommand)]
+    pub cmd: Cmd,
+}
+
+/// The verbs.
+#[derive(Debug, Subcommand)]
+pub enum Cmd {
+    /// Create the database and schema.
+    Init,
+
+    /// Create a card in `idle`.
+    Add {
+        /// Card id, e.g. `demo-rounding`.
+        id: String,
+        /// Short summary (defaults to the id).
+        #[arg(long)]
+        title: Option<String>,
+        /// Longer description.
+        #[arg(long)]
+        body: Option<String>,
+    },
+
+    /// Take an idle card.
+    Claim {
+        /// Card id.
+        id: String,
+        /// Agent taking it.
+        #[arg(long = "as", env = "TT_AGENT", value_name = "AGENT")]
+        agent: String,
+        /// Lease length in seconds.
+        #[arg(long, default_value_t = 600)]
+        lease: i64,
+        /// Version you believe the card has (default: read it first).
+        #[arg(long)]
+        version: Option<u64>,
+    },
+
+    /// Hand a held card back to the pool.
+    Release {
+        /// Card id.
+        id: String,
+        /// Agent holding it.
+        #[arg(long = "as", env = "TT_AGENT", value_name = "AGENT")]
+        agent: String,
+        /// Why.
+        #[arg(long)]
+        reason: Option<String>,
+        /// Version you believe the card has.
+        #[arg(long)]
+        version: Option<u64>,
+    },
+
+    /// Stop work and say what must move first.
+    Block {
+        /// Card id.
+        id: String,
+        /// Agent (only needed if the card is in progress).
+        #[arg(
+            long = "as",
+            env = "TT_AGENT",
+            value_name = "AGENT",
+            default_value = "human"
+        )]
+        agent: String,
+        /// Who or what must move.
+        #[arg(long, value_enum)]
+        on: BlockReason,
+        /// Mandatory explanation.
+        #[arg(long)]
+        reason: String,
+        /// The card that must finish first (required with `dependency`).
+        #[arg(long)]
+        depends_on: Option<String>,
+        /// Version you believe the card has.
+        #[arg(long)]
+        version: Option<u64>,
+    },
+
+    /// Clear a block; the card returns to the pool.
+    Unblock {
+        /// Card id.
+        id: String,
+        /// Agent clearing it.
+        #[arg(
+            long = "as",
+            env = "TT_AGENT",
+            value_name = "AGENT",
+            default_value = "human"
+        )]
+        agent: String,
+        /// Version you believe the card has.
+        #[arg(long)]
+        version: Option<u64>,
+    },
+
+    /// Finish a card. It still needs human verification.
+    Done {
+        /// Card id.
+        id: String,
+        /// Agent that did the work.
+        #[arg(long = "as", env = "TT_AGENT", value_name = "AGENT")]
+        agent: String,
+        /// What was done.
+        #[arg(long)]
+        reason: Option<String>,
+        /// Version you believe the card has.
+        #[arg(long)]
+        version: Option<u64>,
+    },
+
+    /// Reject finished work; the card goes back to the pool.
+    Reopen {
+        /// Card id.
+        id: String,
+        /// Who is rejecting it (human by default).
+        #[arg(
+            long = "as",
+            env = "TT_AGENT",
+            value_name = "AGENT",
+            default_value = "human"
+        )]
+        agent: String,
+        /// What was insufficient.
+        #[arg(long)]
+        reason: String,
+        /// Version you believe the card has.
+        #[arg(long)]
+        version: Option<u64>,
+    },
+
+    /// Accept finished work. Human only.
+    Verify {
+        /// Card id.
+        id: String,
+        /// Version you believe the card has.
+        #[arg(long)]
+        version: Option<u64>,
+    },
+
+    /// Override a live claim. Human only.
+    #[command(name = "force-release")]
+    ForceRelease {
+        /// Card id.
+        id: String,
+        /// Why.
+        #[arg(long)]
+        reason: String,
+    },
+
+    /// Reclaim lapsed leases, then claim the longest-idle card.
+    Take {
+        /// Agent taking work.
+        #[arg(long = "as", env = "TT_AGENT", value_name = "AGENT")]
+        agent: String,
+        /// Lease length in seconds.
+        #[arg(long, default_value_t = 600)]
+        lease: i64,
+    },
+
+    /// One card with its history.
+    Show {
+        /// Card id.
+        id: String,
+        /// How many events to include.
+        #[arg(long, default_value_t = 10)]
+        events: u32,
+    },
+
+    /// Cards, newest activity first.
+    List {
+        /// Only this state.
+        #[arg(long)]
+        state: Option<String>,
+        /// Only this owner.
+        #[arg(long)]
+        owner: Option<String>,
+    },
+
+    /// The board, ordered by what needs attention.
+    Status,
+
+    /// Recent events, newest first.
+    Events {
+        /// Only this card.
+        #[arg(long)]
+        card: Option<String>,
+        /// How many.
+        #[arg(long, default_value_t = 50)]
+        limit: u32,
+    },
+
+    /// Manage agent tokens.
+    Token {
+        /// What to do.
+        #[command(subcommand)]
+        cmd: TokenCmd,
+    },
+
+    /// Show how the CLI resolved its configuration.
+    Doctor,
+}
+
+/// Token administration.
+#[derive(Debug, Subcommand)]
+pub enum TokenCmd {
+    /// Mint a token for an agent (printed once).
+    Add {
+        /// Agent name.
+        agent: String,
+        /// What the token may do.
+        #[arg(long, value_enum, default_value_t = ScopeChoice::Agent)]
+        scope: ScopeChoice,
+    },
+    /// Revoke every active token for an agent.
+    Revoke {
+        /// Agent name.
+        agent: String,
+    },
+    /// List tokens without their secrets.
+    List,
+}
+
+/// Blocking reason as typed on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum BlockReason {
+    /// A human decision is required.
+    Human,
+    /// Another card must finish first.
+    Dependency,
+    /// The agent paused itself and will resume.
+    #[value(name = "self")]
+    SelfPause,
+}
+
+/// Token scope as typed on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ScopeChoice {
+    /// Acts as one agent.
+    Agent,
+    /// Acts as the human referee.
+    Human,
+}

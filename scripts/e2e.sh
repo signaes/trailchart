@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# End-to-end check: a real server, a real database, two real tokens, the real CLI.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+cargo build -q --bins
+bin="$root/target/debug"
+work=$(mktemp -d)
+port=${PORT:-19180}
+
+cleanup() {
+    if [[ -n "${srv:-}" ]]; then
+        kill "$srv" 2>/dev/null || true
+        wait "$srv" 2>/dev/null || true
+    fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
+
+"$bin/trailchartd" --db "$work/board.db" --bind "127.0.0.1:$port" >"$work/server.log" 2>&1 &
+srv=$!
+for _ in $(seq 1 50); do
+    if curl -sf "http://127.0.0.1:$port/health" >/dev/null; then break; fi
+    sleep 0.1
+done
+curl -sf "http://127.0.0.1:$port/health" >/dev/null || { echo "server did not start"; cat "$work/server.log"; exit 1; }
+
+# Bootstrap tokens locally, exactly as the operator does on the server host.
+agent=$(TT_SERVER= "$bin/tt" token add hermes --db "$work/board.db" 2>/dev/null)
+human=$(TT_SERVER= "$bin/tt" token add human --scope human --db "$work/board.db" 2>/dev/null)
+[[ -n $agent && -n $human ]] || { echo "could not mint tokens"; exit 1; }
+export TT_SERVER="http://127.0.0.1:$port"
+
+expect_exit() {
+    local want=$1; shift
+    set +e
+    "$@" >/dev/null 2>&1
+    local got=$?
+    set -e
+    if [[ $got -ne $want ]]; then
+        echo "expected exit $want from '$*', got $got"
+        exit 1
+    fi
+}
+
+export TT_TOKEN=$agent
+expect_exit 0 "$bin/tt" add e2e-card --title "end to end"
+expect_exit 0 "$bin/tt" claim e2e-card --as hermes
+expect_exit 4 "$bin/tt" claim e2e-card --as hermes
+expect_exit 3 "$bin/tt" claim no-such-card --as hermes
+expect_exit 0 "$bin/tt" done e2e-card --as hermes --reason "green"
+expect_exit 7 "$bin/tt" verify e2e-card
+expect_exit 7 "$bin/tt" token add opencode
+
+export TT_TOKEN=$human
+expect_exit 0 "$bin/tt" verify e2e-card
+"$bin/tt" status --json | grep -q '"done"' || { echo "board did not show the card as done"; exit 1; }
+"$bin/tt" events --json | grep -q '"verified"' || { echo "event log is missing the verification"; exit 1; }
+
+# A stale version must surface as exit 2 even through the API.
+export TT_TOKEN=$agent
+expect_exit 0 "$bin/tt" add race-card --title "race"
+set +e
+"$bin/tt" claim race-card --as hermes >/dev/null 2>&1
+"$bin/tt" done race-card --as hermes --version 1 >/dev/null 2>&1
+got=$?
+set -e
+[[ $got -eq 2 ]] || { echo "expected exit 2 for a stale version, got $got"; exit 1; }
+
+echo "e2e ok"

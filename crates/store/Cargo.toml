@@ -1,0 +1,16 @@
+[package]
+name = "trailchart-store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+trailchart-state = { path = "../state" }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde.workspace = true
+sha2 = "0.10"
+uuid.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true

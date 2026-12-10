@@ -1,0 +1,294 @@
+//! API tests: auth, the full lifecycle over HTTP, conflicts and idempotency.
+
+use axum::{
+    Router,
+    body::Body,
+    http::{Request, StatusCode},
+};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use trailchart_server::{App, router};
+use trailchart_store::{Scope, Store};
+
+const NOW: i64 = 1_700_000_000;
+
+fn fixture() -> (Router, String, String) {
+    let mut store = Store::open_in_memory().unwrap();
+    let agent = store.add_token("hermes", Scope::Agent, NOW).unwrap();
+    let human = store.add_token("human", Scope::Human, NOW).unwrap();
+    (router(App::new(store)), agent, human)
+}
+
+async fn call(
+    router: Router,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut builder = Request::builder().method(method).uri(path);
+    if let Some(token) = token {
+        builder = builder.header("authorization", format!("Bearer {token}"));
+    }
+    let request = match body {
+        Some(body) => builder
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap(),
+        None => builder.body(Body::empty()).unwrap(),
+    };
+    let response = router.oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 1_000_000)
+        .await
+        .unwrap();
+    let value = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+    };
+    (status, value)
+}
+
+#[tokio::test]
+async fn health_needs_no_token() {
+    let (app, _, _) = fixture();
+    let (status, _) = call(app, "GET", "/health", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn everything_else_needs_a_token() {
+    let (app, _, _) = fixture();
+    for (method, path) in [
+        ("GET", "/api/v1/cards"),
+        ("GET", "/api/v1/board"),
+        ("POST", "/api/v1/settle"),
+        ("GET", "/api/v1/tokens"),
+    ] {
+        let (status, body) = call(app.clone(), method, path, None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
+        assert_eq!(body["error"], "unauthorized");
+    }
+
+    let (status, _) = call(app, "GET", "/api/v1/cards", Some("tt_wrong"), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn full_lifecycle_over_http() {
+    let (app, agent, human) = fixture();
+
+    let (status, card) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards",
+        Some(&agent),
+        Some(json!({ "id": "demo-1", "title": "Fix rounding" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{card}");
+    assert_eq!(card["state"], "idle");
+
+    let (status, claimed) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards/demo-1/commands",
+        Some(&agent),
+        Some(json!({ "kind": "claim", "expected_version": 1, "event_id": "e1", "lease": 600 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{claimed}");
+    assert_eq!(claimed["card"]["state"], "in_progress");
+    assert_eq!(claimed["event"]["actor"], "agent:hermes");
+
+    let (status, done) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards/demo-1/commands",
+        Some(&agent),
+        Some(json!({ "kind": "done", "expected_version": 2, "event_id": "e2", "reason": "tests green" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["card"]["state"], "done");
+    assert_eq!(done["card"]["verified_at"], Value::Null);
+
+    // An agent token may not accept its own work.
+    let (status, refused) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards/demo-1/commands",
+        Some(&agent),
+        Some(json!({ "kind": "verify", "expected_version": 3, "event_id": "e3" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+
+    let (status, verified) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards/demo-1/commands",
+        Some(&human),
+        Some(json!({ "kind": "verify", "expected_version": 3, "event_id": "e4" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{verified}");
+    assert!(verified["card"]["verified_at"].as_i64().is_some());
+
+    let (status, board) = call(app, "GET", "/api/v1/board", Some(&human), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(board["done"].as_array().unwrap().len(), 1);
+    assert!(board["needs_you"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn stale_versions_get_409_with_both_numbers() {
+    let (app, agent, _) = fixture();
+    call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards",
+        Some(&agent),
+        Some(json!({ "id": "demo-1", "title": "x" })),
+    )
+    .await;
+    call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards/demo-1/commands",
+        Some(&agent),
+        Some(json!({ "kind": "claim", "expected_version": 1, "event_id": "e1" })),
+    )
+    .await;
+
+    let (status, body) = call(
+        app,
+        "POST",
+        "/api/v1/cards/demo-1/commands",
+        Some(&agent),
+        Some(json!({ "kind": "done", "expected_version": 1, "event_id": "e2" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"], "version_conflict");
+    assert_eq!(body["expected"], 1);
+    assert_eq!(body["actual"], 2);
+}
+
+#[tokio::test]
+async fn replaying_an_event_id_changes_nothing() {
+    let (app, agent, _) = fixture();
+    call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards",
+        Some(&agent),
+        Some(json!({ "id": "demo-1", "title": "x" })),
+    )
+    .await;
+
+    let body = json!({ "kind": "claim", "expected_version": 1, "event_id": "same" });
+    let (first_status, first) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards/demo-1/commands",
+        Some(&agent),
+        Some(body.clone()),
+    )
+    .await;
+    let (second_status, second) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards/demo-1/commands",
+        Some(&agent),
+        Some(body),
+    )
+    .await;
+
+    assert_eq!(first_status, StatusCode::OK);
+    assert_eq!(second_status, StatusCode::OK);
+    assert_eq!(first["replayed"], false);
+    assert_eq!(second["replayed"], true);
+    assert_eq!(first["card"]["version"], second["card"]["version"]);
+
+    let (_, events) = call(
+        app,
+        "GET",
+        "/api/v1/events?card=demo-1&limit=10",
+        Some(&agent),
+        None,
+    )
+    .await;
+    assert_eq!(events.as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn only_humans_manage_tokens() {
+    let (app, agent, human) = fixture();
+
+    let (status, body) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/tokens",
+        Some(&agent),
+        Some(json!({ "agent": "opencode", "scope": "agent" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+
+    let (status, minted) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/tokens",
+        Some(&human),
+        Some(json!({ "agent": "opencode", "scope": "agent" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{minted}");
+    let new_token = minted["token"].as_str().unwrap().to_owned();
+    assert!(new_token.starts_with("tt_"));
+
+    // The fresh token works immediately.
+    let (status, _) = call(app.clone(), "GET", "/api/v1/cards", Some(&new_token), None).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, revoked) = call(
+        app.clone(),
+        "DELETE",
+        "/api/v1/tokens/opencode",
+        Some(&human),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(revoked["revoked"], 1);
+
+    let (status, _) = call(app, "GET", "/api/v1/cards", Some(&new_token), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn bad_input_is_400_not_500() {
+    let (app, agent, _) = fixture();
+
+    let (status, _) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/cards",
+        Some(&agent),
+        Some(json!({ "id": "has space", "title": "x" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, body) = call(
+        app,
+        "POST",
+        "/api/v1/cards/missing/commands",
+        Some(&agent),
+        Some(json!({ "kind": "claim", "expected_version": 1, "event_id": "e1" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+}

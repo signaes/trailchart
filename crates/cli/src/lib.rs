@@ -1,0 +1,378 @@
+//! trailchart command line: the board agents talk to.
+//!
+//! Exit codes are part of the contract:
+//! 0 ok, 1 usage, 2 version conflict, 3 not found, 4 rejected, 5 transport/db,
+//! 6 unauthorized.
+
+mod args;
+mod backend;
+mod error;
+mod render;
+mod util;
+
+use std::process::ExitCode;
+
+use clap::Parser;
+use serde::Serialize;
+use serde_json::json;
+
+use args::{BlockReason, Cli, Cmd, ScopeChoice, TokenCmd};
+use backend::{Backend, Local, Remote};
+use error::CliError;
+use trailchart_state::{Actor, BlockedOn, CardId, CardState, Command};
+use trailchart_store::{Scope, Store};
+
+/// Parse arguments and run.
+pub fn run() -> ExitCode {
+    let cli = Cli::parse();
+    match execute(cli) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("tt: {err}");
+            ExitCode::from(err.exit_code())
+        }
+    }
+}
+
+fn execute(cli: Cli) -> Result<(), CliError> {
+    let json = cli.json;
+    let db = cli.db.clone().unwrap_or_else(util::default_db_path);
+    // An empty TT_SERVER means "no server", so `TT_SERVER= tt ...` works.
+    let server = cli
+        .server
+        .as_deref()
+        .map(str::trim)
+        .filter(|base| !base.is_empty());
+    let mut backend: Box<dyn Backend> = match server {
+        Some(base) => {
+            let token = cli
+                .token
+                .clone()
+                .filter(|token| !token.trim().is_empty())
+                .ok_or_else(|| {
+                    CliError::Invalid("server mode needs --token or TT_TOKEN".to_owned())
+                })?;
+            Box::new(Remote::new(base.to_owned(), token)?)
+        }
+        None => Box::new(Local::open(db.clone())?),
+    };
+    let now = util::now();
+
+    match cli.cmd {
+        Cmd::Init => {
+            Store::open(&db)?;
+            if json {
+                println!("{}", json!({ "db": db.display().to_string() }));
+            } else {
+                println!("{}", db.display());
+            }
+        }
+
+        Cmd::Add { id, title, body } => {
+            let title = title.unwrap_or_else(|| id.clone());
+            let view = backend.create(&id, &title, body.as_deref())?;
+            emit(json, &view, || render::card(&view, now))?;
+        }
+
+        Cmd::Claim {
+            id,
+            agent,
+            lease,
+            version,
+        } => {
+            let actor = util::actor(&agent)?;
+            let expected = expected_version(&mut *backend, &id, version)?;
+            let outcome = backend.apply(
+                &actor,
+                &id,
+                &Command::claim(lease, expected),
+                &util::event_id(),
+            )?;
+            emit(json, &outcome, || render::outcome(&outcome, now))?;
+        }
+
+        Cmd::Release {
+            id,
+            agent,
+            reason,
+            version,
+        } => {
+            let actor = util::actor(&agent)?;
+            let expected = expected_version(&mut *backend, &id, version)?;
+            let outcome = backend.apply(
+                &actor,
+                &id,
+                &Command::release(reason.as_deref(), expected),
+                &util::event_id(),
+            )?;
+            emit(json, &outcome, || render::outcome(&outcome, now))?;
+        }
+
+        Cmd::Block {
+            id,
+            agent,
+            on,
+            reason,
+            depends_on,
+            version,
+        } => {
+            let actor = util::actor(&agent)?;
+            let expected = expected_version(&mut *backend, &id, version)?;
+            let on = match on {
+                BlockReason::Human => BlockedOn::Human,
+                BlockReason::Dependency => BlockedOn::Dependency,
+                BlockReason::SelfPause => BlockedOn::SelfPause,
+            };
+            let depends_on = match depends_on {
+                Some(dep) => Some(
+                    CardId::parse(dep)
+                        .map_err(|e| CliError::Invalid(format!("--depends-on: {e}")))?,
+                ),
+                None => None,
+            };
+            let outcome = backend.apply(
+                &actor,
+                &id,
+                &Command::block(on, &reason, depends_on, expected),
+                &util::event_id(),
+            )?;
+            emit(json, &outcome, || render::outcome(&outcome, now))?;
+        }
+
+        Cmd::Unblock { id, agent, version } => {
+            let actor = util::actor(&agent)?;
+            let expected = expected_version(&mut *backend, &id, version)?;
+            let outcome =
+                backend.apply(&actor, &id, &Command::unblock(expected), &util::event_id())?;
+            emit(json, &outcome, || render::outcome(&outcome, now))?;
+        }
+
+        Cmd::Done {
+            id,
+            agent,
+            reason,
+            version,
+        } => {
+            let actor = util::actor(&agent)?;
+            let expected = expected_version(&mut *backend, &id, version)?;
+            let outcome = backend.apply(
+                &actor,
+                &id,
+                &Command::done(reason.as_deref(), expected),
+                &util::event_id(),
+            )?;
+            emit(json, &outcome, || render::outcome(&outcome, now))?;
+        }
+
+        Cmd::Reopen {
+            id,
+            agent,
+            reason,
+            version,
+        } => {
+            let actor = util::actor(&agent)?;
+            let expected = expected_version(&mut *backend, &id, version)?;
+            let outcome = backend.apply(
+                &actor,
+                &id,
+                &Command::reopen(&reason, expected),
+                &util::event_id(),
+            )?;
+            emit(json, &outcome, || render::outcome(&outcome, now))?;
+        }
+
+        Cmd::Verify { id, version } => {
+            let expected = expected_version(&mut *backend, &id, version)?;
+            let outcome = backend.apply(
+                &Actor::Human,
+                &id,
+                &Command::verify(expected),
+                &util::event_id(),
+            )?;
+            emit(json, &outcome, || render::outcome(&outcome, now))?;
+        }
+
+        Cmd::ForceRelease { id, reason } => {
+            let expected = expected_version(&mut *backend, &id, None)?;
+            let outcome = backend.apply(
+                &Actor::Human,
+                &id,
+                &Command::force_release(&reason, expected),
+                &util::event_id(),
+            )?;
+            emit(json, &outcome, || render::outcome(&outcome, now))?;
+        }
+
+        Cmd::Take { agent, lease } => {
+            let actor = util::actor(&agent)?;
+            let settled = backend.settle()?;
+            let mut candidates: Vec<_> = backend
+                .all()?
+                .into_iter()
+                .filter(|card| card.state == "idle")
+                .collect();
+            // Longest untouched first: the fair thing to pick up.
+            candidates.reverse();
+
+            let mut claimed = None;
+            for card in candidates {
+                match backend.apply(
+                    &actor,
+                    &card.id,
+                    &Command::claim(lease, card.version),
+                    &util::event_id(),
+                ) {
+                    Ok(outcome) => {
+                        claimed = Some(outcome);
+                        break;
+                    }
+                    Err(CliError::Conflict { .. }) => continue,
+                    Err(err) => return Err(err),
+                }
+            }
+
+            match claimed {
+                Some(outcome) => emit(json, &outcome, || render::outcome(&outcome, now))?,
+                None => {
+                    if json {
+                        println!("null");
+                    } else {
+                        println!(
+                            "nothing to claim ({} lapsed lease(s) reclaimed)",
+                            settled.len()
+                        );
+                    }
+                }
+            }
+        }
+
+        Cmd::Show { id, events } => {
+            let card = backend
+                .get(&id)?
+                .ok_or_else(|| CliError::NotFound(id.clone()))?;
+            let history = backend.events(Some(&id), events)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({ "card": card, "events": history }))
+                        .map_err(|e| CliError::Invalid(e.to_string()))?
+                );
+            } else {
+                println!("{}", render::card(&card, now));
+                println!();
+                println!("{}", render::events(&history, now));
+            }
+        }
+
+        Cmd::List { state, owner } => {
+            let mut views = backend.all()?;
+            if let Some(state) = &state {
+                CardState::parse(state)
+                    .ok_or_else(|| CliError::Invalid(format!("unknown state '{state}'")))?;
+                views.retain(|view| &view.state == state);
+            }
+            if let Some(owner) = &owner {
+                views.retain(|view| view.owner.as_deref() == Some(owner.as_str()));
+            }
+            emit(json, &views, || render::list(&views, now))?;
+        }
+
+        Cmd::Status => {
+            let board = backend.board()?;
+            emit(json, &board, || render::board(&board, now))?;
+        }
+
+        Cmd::Events { card, limit } => {
+            let events = backend.events(card.as_deref(), limit)?;
+            emit(json, &events, || render::events(&events, now))?;
+        }
+
+        Cmd::Token { cmd } => match cmd {
+            TokenCmd::Add { agent, scope } => {
+                let scope = match scope {
+                    ScopeChoice::Agent => Scope::Agent,
+                    ScopeChoice::Human => Scope::Human,
+                };
+                let token = backend.add_token(&agent, scope)?;
+                if json {
+                    println!(
+                        "{}",
+                        json!({ "agent": agent, "scope": scope.as_str(), "token": token })
+                    );
+                } else {
+                    println!("{token}");
+                    eprintln!("shown once: store it now.");
+                }
+            }
+            TokenCmd::Revoke { agent } => {
+                let revoked = backend.revoke_token(&agent)?;
+                if json {
+                    println!("{}", json!({ "agent": agent, "revoked": revoked }));
+                } else {
+                    println!("revoked {revoked} token(s) for {agent}");
+                }
+            }
+            TokenCmd::List => {
+                let rows = backend.tokens()?;
+                emit(json, &rows, || render::tokens(&rows, now))?;
+            }
+        },
+
+        Cmd::Doctor => {
+            let all = backend.all()?;
+            let mut counts: std::collections::BTreeMap<String, usize> =
+                std::collections::BTreeMap::new();
+            for card in &all {
+                *counts.entry(card.state.clone()).or_default() += 1;
+            }
+            if json {
+                println!(
+                    "{}",
+                    json!({
+                        "target": backend.describe(),
+                        "db": db.display().to_string(),
+                        "cards": all.len(),
+                        "by_state": counts,
+                    })
+                );
+            } else {
+                println!("target: {}", backend.describe());
+                println!("cards:  {}", all.len());
+                for (state, count) in counts {
+                    println!("  {state}: {count}");
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn expected_version(
+    backend: &mut dyn Backend,
+    id: &str,
+    version: Option<u64>,
+) -> Result<u64, CliError> {
+    if let Some(version) = version {
+        return Ok(version);
+    }
+    backend
+        .get(id)?
+        .map(|card| card.version)
+        .ok_or_else(|| CliError::NotFound(id.to_owned()))
+}
+
+fn emit<T: Serialize>(
+    json: bool,
+    value: &T,
+    human: impl FnOnce() -> String,
+) -> Result<(), CliError> {
+    if json {
+        let text =
+            serde_json::to_string_pretty(value).map_err(|e| CliError::Invalid(e.to_string()))?;
+        println!("{text}");
+    } else {
+        println!("{}", human());
+    }
+    Ok(())
+}
