@@ -50,7 +50,13 @@ pub trait Backend {
     fn settle(&mut self) -> Result<Vec<CardEvent>, CliError>;
 
     /// Recent events.
-    fn events(&mut self, card: Option<&str>, limit: u32) -> Result<Vec<CardEvent>, CliError>;
+    fn events(
+        &mut self,
+        card: Option<&str>,
+        actor: Option<&str>,
+        since: Option<i64>,
+        limit: u32,
+    ) -> Result<Vec<CardEvent>, CliError>;
 
     /// Mint a token.
     fn add_token(&mut self, agent: &str, scope: Scope) -> Result<String, CliError>;

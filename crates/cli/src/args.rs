@@ -336,9 +336,21 @@ pub enum Cmd {
         /// Only this card.
         #[arg(long)]
         card: Option<String>,
-        /// How many.
+        /// Only this actor (`agent:hermes`, `human`).
+        #[arg(long)]
+        actor: Option<String>,
+        /// Only events at or after this instant: `30m`, `12h`, `7d`, `2026-12-01`.
+        #[arg(long, value_name = "WHEN")]
+        since: Option<String>,
+        /// How many; 0 means every one.
         #[arg(long, default_value_t = 50)]
         limit: u32,
+    },
+
+    /// Everything that ever happened to one card, oldest last.
+    Log {
+        /// Card id.
+        id: String,
     },
 
     /// Manage agent tokens.

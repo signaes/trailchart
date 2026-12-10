@@ -329,23 +329,35 @@ impl Store {
         Ok(events)
     }
 
-    /// Recent events, newest first, optionally for one card.
-    pub fn events(&self, card: Option<&str>, limit: u32) -> Result<Vec<CardEvent>, StoreError> {
+    /// Recent events, newest first, optionally narrowed to one card, one actor or
+    /// an instant. A `limit` of zero means every row: `tt log` promises the whole
+    /// history, and a silent cap would make that promise false.
+    pub fn events(
+        &self,
+        card: Option<&str>,
+        actor: Option<&str>,
+        since: Option<i64>,
+        limit: u32,
+    ) -> Result<Vec<CardEvent>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT * FROM card_events
+             WHERE (?1 IS NULL OR card = ?1)
+               AND (?2 IS NULL OR actor = ?2)
+               AND (?3 IS NULL OR at >= ?3)
+             ORDER BY seq DESC LIMIT ?4",
+        )?;
+        let rows = stmt.query_map(
+            params![
+                card,
+                actor,
+                since,
+                if limit == 0 { -1 } else { i64::from(limit) }
+            ],
+            raw_event_from_row,
+        )?;
         let mut events = Vec::new();
-        if let Some(card) = card {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT * FROM card_events WHERE card=?1 ORDER BY seq DESC LIMIT ?2")?;
-            for row in stmt.query_map(params![card, limit as i64], raw_event_from_row)? {
-                events.push(row?.to_event()?);
-            }
-        } else {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT * FROM card_events ORDER BY seq DESC LIMIT ?1")?;
-            for row in stmt.query_map(params![limit as i64], raw_event_from_row)? {
-                events.push(row?.to_event()?);
-            }
+        for row in rows {
+            events.push(row?.to_event()?);
         }
         Ok(events)
     }

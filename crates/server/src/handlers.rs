@@ -201,14 +201,18 @@ pub async fn events(
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Vec<CardEvent>>, ApiError> {
     authenticate(&state, &headers)?;
-    let limit = params
-        .get("limit")
-        .and_then(|raw| raw.parse::<u32>().ok())
-        .unwrap_or(50)
-        .min(500);
+    // Zero means "everything"; anything else is capped so one caller cannot pull
+    // an unbounded history by accident.
+    let limit = match params.get("limit").and_then(|raw| raw.parse::<u32>().ok()) {
+        Some(0) => 0,
+        Some(other) => other.min(500),
+        None => 50,
+    };
     let card = params.get("card").map(String::as_str);
+    let actor = params.get("actor").map(String::as_str);
+    let since = params.get("since").and_then(|raw| raw.parse::<i64>().ok());
     let store = state.lock();
-    Ok(Json(store.events(card, limit)?))
+    Ok(Json(store.events(card, actor, since, limit)?))
 }
 
 /// Reclaim lapsed leases, optionally within one project.

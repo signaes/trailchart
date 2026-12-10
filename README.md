@@ -201,8 +201,23 @@ tt block demo-rounding --on human --reason "which rounding rule?" --depends-on n
 tt done demo-rounding --reason "tests green"
 tt human-done demo-rounding --reason "fixed by hand, no agent involved"   # human token
 tt status                     # what needs attention, in order
-tt show demo-rounding             # the card and its history
+tt show demo-rounding             # the card, plus its last ten transitions
+tt log demo-rounding              # everything that ever happened to it
+tt events --since 12h --actor agent:hermes   # what one agent did today
 tt claim demo-rounding --event-id 8f3c…   # pin the id so a retried call is a no-op
+```
+
+The history is append-only and never enters git: one row per transition with an
+instant, the actor (`agent:hermes`, `human`), the states it moved between, why,
+and — in `tt log` — how long the card stayed in the state it left. `git` has no
+clock and no identity to enforce, so the log lives on the server where it cannot
+be edited:
+
+```
+$ tt log demo-rounding
+2026-12-10T19:51:17Z  just now  reopened        done -> idle               human                2d  (no tests)
+2026-12-10T19:51:17Z       2d  completed       in_progress -> done        agent:hermes        1h  (shipped)
+2026-12-10T19:51:17Z       2d  claimed         idle -> in_progress        agent:hermes         -
 ```
 
 Every command carries an idempotency key. By default one is generated per

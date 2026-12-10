@@ -129,7 +129,10 @@ fn replaying_an_event_id_is_a_no_op() {
     assert!(again.replayed);
     assert_eq!(again.card.version, first.card.version);
     assert_eq!(again.card.attempts, 1);
-    assert_eq!(store.events(Some("demo-1"), 10).unwrap().len(), 1);
+    assert_eq!(
+        store.events(Some("demo-1"), None, None, 10).unwrap().len(),
+        1
+    );
 }
 
 #[test]
@@ -278,10 +281,44 @@ fn events_come_back_newest_first() {
         )
         .unwrap();
 
-    let events = store.events(Some("demo-1"), 10).unwrap();
+    let events = store.events(Some("demo-1"), None, None, 10).unwrap();
     assert_eq!(events.len(), 2);
     assert_eq!(events[0].kind.as_str(), "released");
     assert_eq!(events[1].kind.as_str(), "claimed");
+}
+
+#[test]
+fn events_can_be_narrowed_by_actor_and_instant() {
+    let mut store = Store::open_in_memory().unwrap();
+    store
+        .create(DEFAULT_PROJECT, "demo-1", "Fix rounding", None, T0)
+        .unwrap();
+    store
+        .apply("demo-1", &hermes(), &Command::claim(600, 1), "e1", T0 + 10)
+        .unwrap();
+    store
+        .apply(
+            "demo-1",
+            &Actor::Human,
+            &Command::force_release("wrong agent", 2),
+            "e2",
+            T0 + 100,
+        )
+        .unwrap();
+
+    // Every transition, newest first.
+    assert_eq!(store.events(None, None, None, 0).unwrap().len(), 2);
+    // One actor: the human's override only.
+    let human = store.events(None, Some("human"), None, 0).unwrap();
+    assert_eq!(human.len(), 1);
+    assert_eq!(human[0].kind.as_str(), "force_released");
+    // Since an instant, inclusive.
+    assert_eq!(
+        store.events(None, None, Some(T0 + 100), 0).unwrap().len(),
+        1
+    );
+    // Zero means every row, whatever the table holds.
+    assert_eq!(store.events(None, None, None, 0).unwrap().len(), 2);
 }
 
 #[test]

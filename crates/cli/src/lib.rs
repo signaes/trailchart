@@ -601,7 +601,11 @@ fn execute(cli: Cli) -> Result<(), CliError> {
             let card = backend
                 .get(&id)?
                 .ok_or_else(|| CliError::NotFound(format!("no card '{id}'")))?;
-            let history = backend.events(Some(&id), events)?;
+            // One extra row tells us whether the history was cut short, so the
+            // output can say so instead of quietly showing the last ten forever.
+            let mut history = backend.events(Some(&id), None, None, events.saturating_add(1))?;
+            let truncated = history.len() > events as usize;
+            history.truncate(events as usize);
             if json {
                 println!(
                     "{}",
@@ -612,6 +616,9 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                 println!("{}", render::card(&card, now));
                 println!();
                 println!("{}", render::events(&history, now));
+                if truncated {
+                    println!("... older transitions: tt log {id}");
+                }
             }
         }
 
@@ -633,9 +640,32 @@ fn execute(cli: Cli) -> Result<(), CliError> {
             emit(json, &board, || render::board(&board, now))?;
         }
 
-        Cmd::Events { card, limit } => {
-            let events = backend.events(card.as_deref(), limit)?;
+        Cmd::Events {
+            card,
+            actor,
+            since,
+            limit,
+        } => {
+            let since = since.map(|text| util::since(&text, now)).transpose()?;
+            let events = backend.events(card.as_deref(), actor.as_deref(), since, limit)?;
             emit(json, &events, || render::events(&events, now))?;
+        }
+
+        Cmd::Log { id } => {
+            backend
+                .get(&id)?
+                .ok_or_else(|| CliError::NotFound(format!("no card '{id}'")))?;
+            // Zero is "every row": a log that ends without saying so is a lie.
+            let events = backend.events(Some(&id), None, None, 0)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&events)
+                        .map_err(|e| CliError::Invalid(e.to_string()))?
+                );
+            } else {
+                println!("{}", render::history(&events, now));
+            }
         }
 
         Cmd::Token { cmd } => match cmd {

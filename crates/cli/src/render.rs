@@ -113,6 +113,39 @@ pub fn board(board: &Board, now: i64) -> String {
     out.trim_end().to_owned()
 }
 
+/// One card's whole history: when, how long it stayed in the state it left, what
+/// happened, who did it. Newest first, because that is what you read first.
+pub fn history(events: &[CardEvent], now: i64) -> String {
+    if events.is_empty() {
+        return "no transitions yet".to_owned();
+    }
+    let mut out = String::new();
+    for (index, event) in events.iter().enumerate() {
+        // The gap to the transition before this one is the time spent in the
+        // state being left; the oldest event has nothing to compare against.
+        let stayed = events
+            .get(index + 1)
+            .map(|older| util::span(older.at, event.at))
+            .unwrap_or_else(|| "-".to_owned());
+        let reason = event
+            .reason
+            .as_ref()
+            .map(|reason| format!("  ({reason})"))
+            .unwrap_or_default();
+        let _ = writeln!(
+            out,
+            "{}  {:>8}  {:<15} {:<26} {:<15} {:>7}{reason}",
+            trailchart_protocol::format_stamp(event.at),
+            util::age(event.at, now),
+            event.kind.as_str(),
+            format!("{} -> {}", event.from.as_str(), event.to.as_str()),
+            event.actor,
+            stayed
+        );
+    }
+    out.trim_end().to_owned()
+}
+
 /// Recent events, newest first.
 pub fn events(events: &[CardEvent], now: i64) -> String {
     if events.is_empty() {
@@ -208,4 +241,69 @@ fn status_note(view: &CardView) -> Option<String> {
         return Some("awaiting verification".to_owned());
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use trailchart_state::{CardEvent, CardId, CardState, EventKind};
+
+    fn event(
+        at: i64,
+        kind: EventKind,
+        from: CardState,
+        to: CardState,
+        reason: Option<&str>,
+    ) -> CardEvent {
+        CardEvent {
+            card: CardId::parse("demo-0001").unwrap(),
+            kind,
+            actor: "agent:hermes".to_owned(),
+            at,
+            from,
+            to,
+            reason: reason.map(str::to_owned),
+            version: 2,
+        }
+    }
+
+    #[test]
+    fn history_says_when_how_long_and_who() {
+        let now = 1_700_000_000;
+        // Newest first, as the store returns them.
+        let events = vec![
+            event(
+                now - 60,
+                EventKind::Completed,
+                CardState::InProgress,
+                CardState::Done,
+                Some("shipped"),
+            ),
+            event(
+                now - 3_660,
+                EventKind::Claimed,
+                CardState::Idle,
+                CardState::InProgress,
+                None,
+            ),
+        ];
+        let rendered = history(&events, now);
+        let lines: Vec<&str> = rendered.lines().collect();
+        assert_eq!(lines.len(), 2);
+        // Absolute instant first: the log is evidence, not a vibe.
+        assert!(lines[0].starts_with("2023-11-14T22:12:20Z"), "{}", lines[0]);
+        assert!(lines[0].contains("1m"), "{}", lines[0]);
+        assert!(lines[0].contains("done -> done") || lines[0].contains("in_progress -> done"));
+        assert!(lines[0].contains("agent:hermes"));
+        assert!(lines[0].contains("(shipped)"));
+        // One hour spent in_progress: the gap to the older event.
+        assert!(lines[0].contains("1h  (shipped)"), "{}", lines[0]);
+        // The oldest transition has nothing to measure against.
+        assert!(lines[1].trim_end().ends_with('-'), "{}", lines[1]);
+    }
+
+    #[test]
+    fn an_empty_history_says_so() {
+        assert_eq!(history(&[], 1_700_000_000), "no transitions yet");
+    }
 }

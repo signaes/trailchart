@@ -216,4 +216,15 @@ expect_contains 'blocked_reason.*which host' "$bin/tt" show e2e-0003 --json
 printf '+++\nid = "e2e-0003"\ntitle = "written in the editor"\nstate = "done"\ncreated = "2026-12-10T11:00:00Z"\n+++\n\nprose\n' >"$work/repo/trailchart/e2e/cards/e2e-0003.md"
 expect_exit 4 "$bin/tt" --project e2e push --as hermes --dir "$work/repo"
 
+# The whole history of a card: when, who, and how long it stayed.
+expect_contains 'in_progress -> done' "$bin/tt" log e2e-0002
+expect_contains '20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]' "$bin/tt" log e2e-0002
+expect_contains 'agent:hermes' "$bin/tt" log e2e-0002
+# A log that ends without saying so would be a lie: `show` points at `log`.
+expect_contains 'older transitions' "$bin/tt" show e2e-0002 --events 1
+# The log can be asked questions.
+expect_contains 'claimed' "$bin/tt" events --card e2e-0002 --actor agent:hermes
+expect_exit 0 "$bin/tt" events --since 1h --limit 5
+expect_exit 3 "$bin/tt" log e2e-9999
+
 echo "e2e ok"

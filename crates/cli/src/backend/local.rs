@@ -86,8 +86,14 @@ impl Backend for Local {
         Ok(self.store.settle(self.project.as_deref(), self.now)?)
     }
 
-    fn events(&mut self, card: Option<&str>, limit: u32) -> Result<Vec<CardEvent>, CliError> {
-        Ok(self.store.events(card, limit)?)
+    fn events(
+        &mut self,
+        card: Option<&str>,
+        actor: Option<&str>,
+        since: Option<i64>,
+        limit: u32,
+    ) -> Result<Vec<CardEvent>, CliError> {
+        Ok(self.store.events(card, actor, since, limit)?)
     }
 
     fn add_token(&mut self, agent: &str, scope: Scope) -> Result<String, CliError> {

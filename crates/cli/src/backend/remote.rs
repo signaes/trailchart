@@ -194,11 +194,23 @@ impl Backend for Remote {
         Self::read(self.send("POST", &self.query("/api/v1/settle"), None)?)
     }
 
-    fn events(&mut self, card: Option<&str>, limit: u32) -> Result<Vec<CardEvent>, CliError> {
-        let path = match card {
-            Some(card) => format!("/api/v1/events?card={card}&limit={limit}"),
-            None => format!("/api/v1/events?limit={limit}"),
-        };
+    fn events(
+        &mut self,
+        card: Option<&str>,
+        actor: Option<&str>,
+        since: Option<i64>,
+        limit: u32,
+    ) -> Result<Vec<CardEvent>, CliError> {
+        let mut path = format!("/api/v1/events?limit={limit}");
+        if let Some(card) = card {
+            path.push_str(&format!("&card={card}"));
+        }
+        if let Some(actor) = actor {
+            path.push_str(&format!("&actor={actor}"));
+        }
+        if let Some(since) = since {
+            path.push_str(&format!("&since={since}"));
+        }
         Self::read(self.send("GET", &path, None)?)
     }
 
