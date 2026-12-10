@@ -157,4 +157,33 @@ expect_exit 4 "$bin/tt" --project default export --dir "$work/legacy"
 # No trailchart/ anywhere: say so instead of inventing one.
 expect_exit 1 "$bin/tt" check --dir "$work/empty"
 
+# Numbered creation writes both sides, and refuses to guess the project.
+expect_exit 0 env TT_TOKEN="$human" "$bin/tt" --project e2e new --title "second" --dir "$work/repo"
+[[ -f "$work/repo/trailchart/e2e/cards/e2e-0002.md" ]] || { echo "new wrote no card file"; exit 1; }
+expect_contains '"id": "e2e-0002"' "$bin/tt" show e2e-0002 --json
+
+# A card written by hand imports exactly once.
+cat >"$work/repo/trailchart/e2e/cards/e2e-0003.md" <<'CARD'
++++
+id = "e2e-0003"
+title = "written in the editor"
+state = "idle"
+created = "2026-12-10T11:00:00Z"
++++
+
+A card nobody created on the board yet.
+CARD
+expect_contains 'imported 1 cards, 2 already on the board' "$bin/tt" import --dir "$work/repo"
+expect_contains 'imported 0 cards, 3 already on the board' "$bin/tt" import --dir "$work/repo"
+
+# `pull` copies what only the board knows, and a second pull changes nothing.
+expect_exit 0 env TT_TOKEN="$agent" "$bin/tt" claim e2e-0001 --as hermes
+expect_contains 'pulled into 1 cards' "$bin/tt" pull --dir "$work/repo"
+expect_contains 'state = "in_progress"' cat "$work/repo/trailchart/e2e/cards/e2e-0001.md"
+expect_contains 'owner = "hermes"' cat "$work/repo/trailchart/e2e/cards/e2e-0001.md"
+before=$(shasum "$work/repo/trailchart/e2e/cards/e2e-0001.md" | cut -d" " -f1)
+expect_contains 'pulled into 0 cards' "$bin/tt" pull --dir "$work/repo"
+after=$(shasum "$work/repo/trailchart/e2e/cards/e2e-0001.md" | cut -d" " -f1)
+[[ $before == "$after" ]] || { echo "pull rewrote an unchanged file"; exit 1; }
+
 echo "e2e ok"

@@ -11,7 +11,8 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use trailchart_protocol::{BoardFile, CardDoc};
+use trailchart_protocol::{BoardFile, CardDoc, CardView, format_stamp};
+use trailchart_state::CardState;
 
 /// The directory holding this repository's projects.
 pub struct Repo {
@@ -171,6 +172,18 @@ impl ProjectDir {
         self.dir.join("cards").join(format!("{id}.md"))
     }
 
+    /// The next free `<slug>-NNNN` number.
+    pub fn next_number(&self) -> u32 {
+        let prefix = format!("{}-", self.file.slug);
+        self.cards
+            .iter()
+            .filter_map(|card| card.meta.id.strip_prefix(&prefix))
+            .filter_map(|rest| rest.parse::<u32>().ok())
+            .max()
+            .unwrap_or(0)
+            + 1
+    }
+
     /// Write one card, creating `cards/` if needed.
     pub fn write_card(&self, card: &CardDoc) -> Result<(), RepoError> {
         let path = self.card_path(&card.meta.id);
@@ -224,6 +237,25 @@ impl ProjectDir {
         }
         problems
     }
+}
+
+/// Copy what only the board knows into a card file: who holds it, how many
+/// attempts it took, why it is blocked, and whether a human accepted it.
+///
+/// Title, body and dependencies are the file's own — they travel the other way,
+/// through `push` — so `pull` never overwrites an edit. Returns whether the file
+/// changed, which is what keeps a second `pull` from churning bytes.
+pub fn absorb(doc: &mut CardDoc, view: &CardView) -> bool {
+    let before = doc.meta.clone();
+    if let Some(state) = CardState::parse(&view.state) {
+        doc.meta.state = state;
+    }
+    doc.meta.owner = view.owner.clone();
+    doc.meta.attempts = view.attempts;
+    doc.meta.blocked_on = view.blocked_on.clone();
+    doc.meta.blocked_reason = view.blocked_reason.clone();
+    doc.meta.verified_at = view.verified_at.map(format_stamp);
+    doc.meta.clone() != before
 }
 
 fn read(path: &Path) -> Result<String, RepoError> {

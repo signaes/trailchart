@@ -155,3 +155,62 @@ fn creating_a_project_twice_is_refused() {
     assert!(repo.create("demo", None).is_err());
     assert!(repo.load("ghost").is_err());
 }
+
+#[test]
+fn numbers_are_allocated_above_the_highest_one_taken() {
+    let root = temp_repo();
+    let repo = Repo::find(&root).unwrap();
+    let project = repo.create("demo", None).unwrap();
+    assert_eq!(project.next_number(), 1, "an empty project starts at one");
+
+    project
+        .write_card(&card("demo-0001", CardState::Idle, vec![]))
+        .unwrap();
+    project
+        .write_card(&card("demo-0007", CardState::Idle, vec![]))
+        .unwrap();
+    // Gaps are not filled: a removed card must never come back as a new one.
+    assert_eq!(repo.load("demo").unwrap().next_number(), 8);
+}
+
+#[test]
+fn pull_absorbs_state_and_owners_but_never_the_prose() {
+    let mut doc = card("demo-0001", CardState::Idle, vec!["demo-0002"]);
+    let view = trailchart_protocol::CardView {
+        id: "demo-0001".to_owned(),
+        project: "demo".to_owned(),
+        title: "a title the board has but the file does not".to_owned(),
+        body: Some("board prose".to_owned()),
+        state: "in_progress".to_owned(),
+        owner: Some("hermes".to_owned()),
+        lease_expires_at: Some(1_700_000_600),
+        blocked_on: None,
+        blocked_reason: None,
+        depends_on: Some("demo-0002".to_owned()),
+        attempts: 2,
+        reopens: 0,
+        version: 5,
+        verified_at: None,
+        created_at: 1_700_000_000,
+        updated_at: 1_700_000_100,
+    };
+
+    assert!(
+        trailchart_cli::repo::absorb(&mut doc, &view),
+        "something changed"
+    );
+    assert_eq!(doc.meta.state, CardState::InProgress);
+    assert_eq!(doc.meta.owner.as_deref(), Some("hermes"));
+    assert_eq!(doc.meta.attempts, 2);
+    assert_eq!(
+        doc.meta.title, "work for demo-0001",
+        "the file keeps its title"
+    );
+    assert_eq!(doc.body, "Do the thing.", "the file keeps its prose");
+    assert_eq!(doc.meta.depends_on, vec!["demo-0002".to_owned()]);
+
+    assert!(
+        !trailchart_cli::repo::absorb(&mut doc, &view),
+        "a second pull changes nothing, so it writes nothing"
+    );
+}

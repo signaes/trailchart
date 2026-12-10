@@ -66,6 +66,47 @@ fn card_doc(view: &CardView, slug: &str) -> Result<trailchart_protocol::CardDoc,
     })
 }
 
+/// Which project a repository command applies to: the explicit one, else the
+/// only project in the repository. Two projects and no `--project` is a usage
+/// error naming them, because a guess would edit the wrong board.
+fn pick_project(explicit: Option<&str>, repo: &repo::Repo) -> Result<String, CliError> {
+    if let Some(slug) = explicit {
+        return Ok(slug.to_owned());
+    }
+    let slugs = repo.projects()?;
+    match slugs.len() {
+        1 => Ok(slugs[0].clone()),
+        0 => Err(CliError::Invalid(format!(
+            "no projects in {}; run `tt export --project <slug>` first",
+            repo.root().display()
+        ))),
+        _ => Err(CliError::Invalid(format!(
+            "{} holds several projects ({}); name one with --project",
+            repo.root().display(),
+            slugs.join(", ")
+        ))),
+    }
+}
+
+/// Every project in the repository, or just the one the caller named.
+fn projects_to_touch(repo: &repo::Repo, explicit: Option<&str>) -> Result<Vec<String>, CliError> {
+    match explicit {
+        Some(slug) => Ok(vec![slug.to_owned()]),
+        None => Ok(repo.projects()?),
+    }
+}
+
+fn require_repo(repo: &repo::Repo) -> Result<(), CliError> {
+    if repo.exists() {
+        Ok(())
+    } else {
+        Err(CliError::Invalid(format!(
+            "no trailchart/ directory at {}",
+            repo.root().display()
+        )))
+    }
+}
+
 /// Parse arguments and run.
 pub fn run() -> ExitCode {
     // Rust makes SIGPIPE ignored and turns a closed stdout into a panic, so
@@ -206,6 +247,65 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                     views.len(),
                     project.dir.display()
                 );
+            }
+        }
+
+        Cmd::New { title, body, dir } => {
+            let repo = repo::locate(dir.as_deref())?;
+            let slug = pick_project(backend.project(), &repo)?;
+            let project = repo.load(&slug)?;
+            let id = format!("{slug}-{:04}", project.next_number());
+            let view = backend.create(&id, &title, body.as_deref())?;
+            project.write_card(&card_doc(&view, &slug)?)?;
+            emit(json, &view, || {
+                format!("{id} created in {} and on the board", project.dir.display())
+            })?;
+        }
+
+        Cmd::Import { dir } => {
+            let repo = repo::locate(dir.as_deref())?;
+            require_repo(&repo)?;
+            let (mut created, mut kept) = (0, 0);
+            for slug in projects_to_touch(&repo, backend.project())? {
+                let project = repo.load(&slug)?;
+                for doc in &project.cards {
+                    if backend.get(&doc.meta.id)?.is_some() {
+                        kept += 1;
+                        continue;
+                    }
+                    backend.create(&doc.meta.id, &doc.meta.title, Some(doc.body.as_str()))?;
+                    created += 1;
+                }
+            }
+            if json {
+                println!("{}", json!({ "created": created, "already": kept }));
+            } else {
+                println!("imported {created} cards, {kept} already on the board");
+            }
+        }
+
+        Cmd::Pull { dir } => {
+            let repo = repo::locate(dir.as_deref())?;
+            require_repo(&repo)?;
+            let (mut updated, mut missing) = (0, 0);
+            for slug in projects_to_touch(&repo, backend.project())? {
+                let project = repo.load(&slug)?;
+                for mut doc in project.cards.clone() {
+                    match backend.get(&doc.meta.id)? {
+                        Some(view) => {
+                            if repo::absorb(&mut doc, &view) {
+                                project.write_card(&doc)?;
+                                updated += 1;
+                            }
+                        }
+                        None => missing += 1,
+                    }
+                }
+            }
+            if json {
+                println!("{}", json!({ "updated": updated, "absent": missing }));
+            } else {
+                println!("pulled into {updated} cards, {missing} not on the board");
             }
         }
 

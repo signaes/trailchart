@@ -93,6 +93,33 @@ pub enum Cmd {
         dir: Option<PathBuf>,
     },
 
+    /// Add a card to the board and to its project directory, numbered for you.
+    New {
+        /// Short summary.
+        #[arg(long)]
+        title: String,
+        /// Longer description.
+        #[arg(long)]
+        body: Option<String>,
+        /// The trailchart/ directory (default: search upwards from here).
+        #[arg(long, value_name = "PATH")]
+        dir: Option<PathBuf>,
+    },
+
+    /// Create the cards that exist only in files. Leaves existing cards alone.
+    Import {
+        /// The trailchart/ directory (default: search upwards from here).
+        #[arg(long, value_name = "PATH")]
+        dir: Option<PathBuf>,
+    },
+
+    /// Copy the board's state into the files. Never creates or deletes a card.
+    Pull {
+        /// The trailchart/ directory (default: search upwards from here).
+        #[arg(long, value_name = "PATH")]
+        dir: Option<PathBuf>,
+    },
+
     /// Create a card in `idle`.
     Add {
         /// Card id, e.g. `demo-rounding`.
