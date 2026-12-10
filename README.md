@@ -215,10 +215,10 @@ creation is an event like any other:
 
 ```
 $ tt log demo-rounding
-2026-12-10T19:51:17Z  #25  2d  reopened        done -> idle             human         2d  (no tests)
-2026-12-10T19:51:17Z  #24  2d  completed       in_progress -> done      agent:hermes  1h  (shipped)
-2026-12-10T19:51:17Z  #23  2d  claimed         idle -> in_progress      agent:hermes   -
-2026-12-10T19:48:02Z  #22  2d  created         - -> idle                agent:hermes   -
+2026-12-10T19:51:17Z        2d  #25     reopened        done -> idle               human                2d  (no tests)
+2026-12-10T19:51:17Z        2d  #24     completed       in_progress -> done        agent:hermes         1h  (shipped)
+2026-12-10T19:51:17Z        2d  #23     claimed         idle -> in_progress        agent:hermes          -
+2026-12-10T19:48:02Z        2d  #22     created         - -> idle                  agent:hermes          -
 ```
 
 `#seq` is the record's own identifier, assigned by the database; it is unique
