@@ -26,6 +26,7 @@ fn doc() -> CardDoc {
             title: "Fold the 404 message into the protocol crate".to_owned(),
             state: CardState::Idle,
             owner: None,
+            claimed_at: None,
             attempts: 0,
             blocked_on: None,
             blocked_reason: None,
@@ -62,7 +63,7 @@ fn every_field_survives_a_round_trip() {
     full.meta.state = CardState::Blocked;
     full.meta.owner = Some("hermes".to_owned());
     full.meta.attempts = 3;
-    full.meta.blocked_on = Some("human".to_owned());
+    full.meta.blocked_on = Some("dependency".to_owned());
     full.meta.blocked_reason = Some("which host?".to_owned());
     full.meta.depends_on = vec!["demo-0003".to_owned(), "demo-0001".to_owned()];
     full.meta.verified_at = None;
@@ -107,6 +108,44 @@ fn a_typo_in_the_state_is_caught_by_name() {
         .unwrap_err();
     assert!(matches!(err, DocError::Meta(_)), "{err:?}");
     assert!(err.to_string().contains("doing"), "{err}");
+}
+
+#[test]
+fn a_claim_instant_is_written_and_only_belongs_to_in_progress() {
+    let mut claimed = doc();
+    claimed.meta.state = CardState::InProgress;
+    claimed.meta.owner = Some("hermes".to_owned());
+    claimed.meta.claimed_at = Some("2026-12-10T12:00:00Z".to_owned());
+
+    let rendered = claimed.render().unwrap();
+    assert!(
+        rendered.contains("claimed_at = \"2026-12-10T12:00:00Z\""),
+        "{rendered}"
+    );
+    assert_eq!(CardDoc::parse(&rendered).unwrap(), claimed);
+
+    // The same instant on an idle card is a leftover claim, not a fact.
+    let mut idle = claimed.clone();
+    idle.meta.state = CardState::Idle;
+    idle.meta.owner = None;
+    assert!(
+        idle.check("demo")
+            .iter()
+            .any(|problem| problem.contains("claimed_at")),
+        "{:?}",
+        idle.check("demo")
+    );
+}
+
+#[test]
+fn check_catches_a_dependency_block_with_nothing_to_wait_for() {
+    let mut broken = doc();
+    broken.meta.state = CardState::Blocked;
+    broken.meta.blocked_on = Some("dependency".to_owned());
+    broken.meta.blocked_reason = Some("waiting".to_owned());
+    let problems = broken.check("demo");
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("names no card"), "{problems:?}");
 }
 
 #[test]

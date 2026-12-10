@@ -25,6 +25,7 @@ fn card(id: &str, state: CardState, depends_on: Vec<&str>) -> CardDoc {
             title: format!("work for {id}"),
             state,
             owner: None,
+            claimed_at: None,
             attempts: 0,
             blocked_on: None,
             blocked_reason: None,

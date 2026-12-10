@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use trailchart_state::TransitionError;
 use trailchart_store::StoreError;
 
 /// Everything the CLI can fail with, each mapped to a stable exit code.
@@ -83,6 +84,19 @@ impl fmt::Display for CliError {
 }
 
 impl std::error::Error for CliError {}
+
+impl From<TransitionError> for CliError {
+    fn from(err: TransitionError) -> Self {
+        match err {
+            // A conflict keeps its own exit code, because the fix is the same
+            // on a file board as on any other: re-read, then retry.
+            TransitionError::VersionConflict { expected, actual } => {
+                Self::Conflict { expected, actual }
+            }
+            other => Self::Rejected(other.to_string()),
+        }
+    }
+}
 
 impl From<StoreError> for CliError {
     fn from(err: StoreError) -> Self {

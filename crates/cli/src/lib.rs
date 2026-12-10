@@ -18,8 +18,8 @@ use clap::Parser;
 use serde::Serialize;
 use serde_json::json;
 
-use args::{BlockReason, Cli, Cmd, ProjectCmd, ScopeChoice, TokenCmd};
-use backend::{Backend, Local, Remote, TokenTarget};
+use args::{BlockReason, Cli, Cmd, ProjectCmd, ScopeChoice, Source, TokenCmd};
+use backend::{Backend, Files, Local, Remote, TokenTarget};
 use error::CliError;
 use trailchart_protocol::CardView;
 use trailchart_state::{
@@ -58,6 +58,9 @@ fn card_doc(view: &CardView, slug: &str) -> Result<trailchart_protocol::CardDoc,
             title: view.title.clone(),
             state,
             owner: view.owner.clone(),
+            // The board keeps a lease, not a claim instant: exporting one
+            // would invent a timestamp nobody recorded.
+            claimed_at: None,
             attempts: view.attempts,
             blocked_on: view.blocked_on.clone(),
             blocked_reason: view.blocked_reason.clone(),
@@ -72,7 +75,7 @@ fn card_doc(view: &CardView, slug: &str) -> Result<trailchart_protocol::CardDoc,
 /// Which project a repository command applies to: the explicit one, else the
 /// only project in the repository. Two projects and no `--project` is a usage
 /// error naming them, because a guess would edit the wrong board.
-fn pick_project(explicit: Option<&str>, repo: &repo::Repo) -> Result<String, CliError> {
+pub(crate) fn pick_project(explicit: Option<&str>, repo: &repo::Repo) -> Result<String, CliError> {
     if let Some(slug) = explicit {
         return Ok(slug.to_owned());
     }
@@ -80,7 +83,7 @@ fn pick_project(explicit: Option<&str>, repo: &repo::Repo) -> Result<String, Cli
     match slugs.len() {
         1 => Ok(slugs[0].clone()),
         0 => Err(CliError::Invalid(format!(
-            "no projects in {}; run `tt export --project <slug>` first",
+            "no projects in {}; name one with --project <slug>",
             repo.root().display()
         ))),
         _ => Err(CliError::Invalid(format!(
@@ -174,6 +177,18 @@ fn require_repo(repo: &repo::Repo) -> Result<(), CliError> {
     }
 }
 
+/// Refuse a verb that copies between a board and the files when the files are
+/// the board: there is no other side to copy to, and pretending would either
+/// duplicate the work or silently delete it.
+fn needs_a_board(backend: &dyn Backend, verb: &str) -> Result<(), CliError> {
+    if backend.is_file_board() {
+        return Err(CliError::Rejected(format!(
+            "`{verb}` copies between a board and the files; with `--source files` the files are the board"
+        )));
+    }
+    Ok(())
+}
+
 /// Parse arguments and run.
 pub fn run() -> ExitCode {
     // Rust makes SIGPIPE ignored and turns a closed stdout into a panic, so
@@ -216,24 +231,31 @@ fn execute(cli: Cli) -> Result<(), CliError> {
     }
     let json = cli.json;
     let db = cli.db.clone().unwrap_or_else(util::default_db_path);
+    // A file board wins when it is asked for by name. Nothing is inferred: an
+    // unset flag keeps the database, and TT_SERVER keeps the server.
+    let files = matches!(cli.source, Some(Source::Files));
     // An empty TT_SERVER means "no server", so `TT_SERVER= tt ...` works.
     let server = cli
         .server
         .as_deref()
         .map(str::trim)
         .filter(|base| !base.is_empty());
-    let mut backend: Box<dyn Backend> = match server {
-        Some(base) => {
-            let token = cli
-                .token
-                .clone()
-                .filter(|token| !token.trim().is_empty())
-                .ok_or_else(|| {
-                    CliError::Invalid("server mode needs --token or TT_TOKEN".to_owned())
-                })?;
-            Box::new(Remote::new(base.to_owned(), token, cli.project.clone())?)
+    let mut backend: Box<dyn Backend> = if files {
+        Box::new(Files::open(cli.project.clone())?)
+    } else {
+        match server {
+            Some(base) => {
+                let token = cli
+                    .token
+                    .clone()
+                    .filter(|token| !token.trim().is_empty())
+                    .ok_or_else(|| {
+                        CliError::Invalid("server mode needs --token or TT_TOKEN".to_owned())
+                    })?;
+                Box::new(Remote::new(base.to_owned(), token, cli.project.clone())?)
+            }
+            None => Box::new(Local::open(db.clone(), cli.project.clone())?),
         }
-        None => Box::new(Local::open(db.clone(), cli.project.clone())?),
     };
     let now = util::now();
     // A caller may pin the idempotency key; otherwise every invocation gets one.
@@ -244,6 +266,12 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         Cmd::Man { .. } => {}
 
         Cmd::Init => {
+            if backend.is_file_board() {
+                return Err(CliError::Rejected(
+                    "file mode has no database: trailchart/<project>/ is already the board"
+                        .to_owned(),
+                ));
+            }
             Store::open(&db)?;
             if json {
                 println!("{}", json!({ "db": db.display().to_string() }));
@@ -298,6 +326,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         }
 
         Cmd::Export { dir } => {
+            needs_a_board(&*backend, "export")?;
             let slug = backend
                 .project()
                 .map(str::to_owned)
@@ -328,30 +357,40 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         }
 
         Cmd::New { title, body, dir } => {
-            let repo = repo::locate(dir.as_deref())?;
-            let slug = pick_project(backend.project(), &repo)?;
-            // A brand-new repository has no directory yet; `new` is the verb
-            // that creates one, the same way `export` does.
-            let project = match repo.load(&slug) {
-                Ok(project) => project,
-                Err(repo::RepoError::NoProject(_)) => repo.create(&slug, None)?,
-                Err(err) => return Err(err.into()),
-            };
-            // The board must know the project before it can hold a card in it.
-            // Creating one is a human act, so an agent on a fresh project gets
-            // the same 403 it would get from `tt project new`.
-            if !backend.projects()?.iter().any(|known| known.slug == slug) {
-                backend.create_project(&slug, None)?;
+            // A file board has no database to create the card in: the number is
+            // chosen and the file written in one locked step.
+            if let Some(view) = backend.create_numbered(dir.as_deref(), &title, body.as_deref())? {
+                let id = view.id.clone();
+                emit(json, &view, || {
+                    format!("{id} created (the files are the board)")
+                })?;
+            } else {
+                let repo = repo::locate(dir.as_deref())?;
+                let slug = pick_project(backend.project(), &repo)?;
+                // A brand-new repository has no directory yet; `new` is the verb
+                // that creates one, the same way `export` does.
+                let project = match repo.load(&slug) {
+                    Ok(project) => project,
+                    Err(repo::RepoError::NoProject(_)) => repo.create(&slug, None)?,
+                    Err(err) => return Err(err.into()),
+                };
+                // The board must know the project before it can hold a card in it.
+                // Creating one is a human act, so an agent on a fresh project gets
+                // the same 403 it would get from `tt project new`.
+                if !backend.projects()?.iter().any(|known| known.slug == slug) {
+                    backend.create_project(&slug, None)?;
+                }
+                let id = format!("{slug}-{:04}", project.next_number());
+                let view = backend.create(&id, &title, body.as_deref())?;
+                project.write_card(&card_doc(&view, &slug)?)?;
+                emit(json, &view, || {
+                    format!("{id} created in {} and on the board", project.dir.display())
+                })?;
             }
-            let id = format!("{slug}-{:04}", project.next_number());
-            let view = backend.create(&id, &title, body.as_deref())?;
-            project.write_card(&card_doc(&view, &slug)?)?;
-            emit(json, &view, || {
-                format!("{id} created in {} and on the board", project.dir.display())
-            })?;
         }
 
         Cmd::Import { dir } => {
+            needs_a_board(&*backend, "import")?;
             let repo = repo::locate(dir.as_deref())?;
             require_repo(&repo)?;
             let (mut created, mut kept) = (0, 0);
@@ -374,6 +413,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         }
 
         Cmd::Pull { dir } => {
+            needs_a_board(&*backend, "pull")?;
             let repo = repo::locate(dir.as_deref())?;
             require_repo(&repo)?;
             let (mut updated, mut missing) = (0, 0);
@@ -399,6 +439,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         }
 
         Cmd::Push { dir, agent } => {
+            needs_a_board(&*backend, "push")?;
             let actor = util::actor(&agent)?;
             let repo = repo::locate(dir.as_deref())?;
             require_repo(&repo)?;
@@ -613,7 +654,13 @@ fn execute(cli: Cli) -> Result<(), CliError> {
 
         Cmd::Take { agent, lease } => {
             let actor = util::actor(&agent)?;
-            let settled = backend.settle()?;
+            // A file board has no leases, so there is nothing to reclaim; the
+            // cards it can take are the ones that are `idle` right now.
+            let settled = if backend.is_file_board() {
+                Vec::new()
+            } else {
+                backend.settle()?
+            };
             let mut candidates: Vec<_> = backend
                 .all()?
                 .into_iter()
@@ -713,6 +760,12 @@ fn execute(cli: Cli) -> Result<(), CliError> {
             since,
             limit,
         } => {
+            if backend.is_file_board() {
+                return Err(CliError::Rejected(
+                    "file mode keeps no event log; `tt log <id>` reads the card's git history"
+                        .to_owned(),
+                ));
+            }
             let since = since.map(|text| util::since(&text, now)).transpose()?;
             let events = backend.events(card.as_deref(), actor.as_deref(), since, limit)?;
             emit(json, &events_json(&events), || render::events(&events, now))?;
@@ -722,16 +775,28 @@ fn execute(cli: Cli) -> Result<(), CliError> {
             let card = backend
                 .get(&id)?
                 .ok_or_else(|| CliError::NotFound(format!("no card '{id}'")))?;
-            // Zero is "every row": a log that ends without saying so is a lie.
-            let events = with_created(&card, backend.events(Some(&id), None, None, 0)?);
-            if json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&events_json(&events))
-                        .map_err(|e| CliError::Invalid(e.to_string()))?
-                );
+            if let Some(lines) = backend.history(&id)? {
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&lines)
+                            .map_err(|e| CliError::Invalid(e.to_string()))?
+                    );
+                } else {
+                    println!("{}", lines.join("\n"));
+                }
             } else {
-                println!("{}", render::history(&events, now));
+                // Zero is "every row": a log that ends without saying so is a lie.
+                let events = with_created(&card, backend.events(Some(&id), None, None, 0)?);
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&events_json(&events))
+                            .map_err(|e| CliError::Invalid(e.to_string()))?
+                    );
+                } else {
+                    println!("{}", render::history(&events, now));
+                }
             }
         }
 
@@ -795,6 +860,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
 
         Cmd::Doctor => {
             let all = backend.all()?;
+            let file_board = backend.is_file_board();
             let mut counts: std::collections::BTreeMap<String, usize> =
                 std::collections::BTreeMap::new();
             for card in &all {
@@ -805,13 +871,18 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                     "{}",
                     json!({
                         "target": backend.describe(),
-                        "db": db.display().to_string(),
+                        // A file board has no database; printing the default
+                        // path would suggest one was opened.
+                        "db": if file_board { serde_json::Value::Null } else { json!(db.display().to_string()) },
                         "cards": all.len(),
                         "by_state": counts,
                     })
                 );
             } else {
                 println!("target: {}", backend.describe());
+                if !file_board {
+                    println!("db:     {}", db.display());
+                }
                 println!("cards:  {}", all.len());
                 for (state, count) in counts {
                     println!("  {state}: {count}");

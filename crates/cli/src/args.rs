@@ -9,6 +9,17 @@ use clap::{Parser, Subcommand, ValueEnum};
 #[derive(Debug, Parser)]
 #[command(name = "trailchart", version, about, long_about = None)]
 pub struct Cli {
+    /// Where the board lives. `files` reads and writes this repository's card
+    /// files; the database stays the default until the flip ships.
+    #[arg(
+        long,
+        global = true,
+        env = "TT_SOURCE",
+        value_enum,
+        value_name = "SOURCE"
+    )]
+    pub source: Option<Source>,
+
     /// SQLite database (default: $TT_DB, else ~/.local/share/trailchart/trailchart.db)
     #[arg(long, global = true, env = "TT_DB", value_name = "PATH")]
     pub db: Option<PathBuf>,
@@ -399,6 +410,13 @@ pub enum TokenCmd {
     /// List tokens by handle, without their secrets.
     #[command(name = "ls", alias = "list")]
     List,
+}
+
+/// Where the board lives, when the default is not wanted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Source {
+    /// This repository's card files: no database, no server, no tokens.
+    Files,
 }
 
 /// Blocking reason as typed on the command line.

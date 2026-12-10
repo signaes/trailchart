@@ -8,6 +8,9 @@ cargo build -q --bins
 bin="$root/target/debug"
 work=$(mktemp -d)
 port=${PORT:-19180}
+# The server half must run on the default source, whatever the caller's shell
+# exported; the file half asks for itself explicitly.
+unset TT_SOURCE
 
 cleanup() {
     if [[ -n "${srv:-}" ]]; then
@@ -279,5 +282,97 @@ expect_exit 3 "$bin/tt" log e2e-9999
 expect_contains '## errors' env -u TT_SERVER -u TT_TOKEN -u TT_DB TT_DB=/nonexistent/none.db "$bin/tt" man
 expect_contains 'someone moved the card' "$bin/tt" man errors
 expect_exit 1 "$bin/tt" man nope
+
+# --- File mode -------------------------------------------------------------
+# One repository, `--source files`, no database and no server: the cards are the
+# board, so every assertion reads the file as well as the CLI.
+frepo="$work/fileboard"
+mkdir -p "$frepo"
+file_tt() {
+    (
+        cd "$frepo" &&
+            env -u TT_SERVER -u TT_TOKEN -u TT_DB -u TT_PROJECT -u TT_AGENT \
+                "$bin/tt" --source files --project fboard "$@"
+    )
+}
+fcard="$frepo/trailchart/fboard/cards/fboard-0001.md"
+
+expect_exit 0 file_tt new --title "first file card"
+[[ -f "$fcard" ]] || { echo "file mode new wrote no card"; exit 1; }
+expect_contains 'state.*idle' file_tt show fboard-0001 --json
+
+expect_exit 0 file_tt claim fboard-0001 --as hermes
+expect_contains 'state = "in_progress"' cat "$fcard"
+expect_contains 'owner = "hermes"' cat "$fcard"
+expect_contains 'claimed_at = "' cat "$fcard"
+# A second claim is refused by the machine: one winner, no lease needed.
+expect_exit 4 file_tt claim fboard-0001 --as opencode
+
+expect_exit 0 file_tt block fboard-0001 --on human --reason "which host?" --as hermes
+expect_contains 'blocked_on = "human"' cat "$fcard"
+expect_exit 0 file_tt unblock fboard-0001
+expect_exit 0 file_tt claim fboard-0001 --as hermes
+expect_exit 0 file_tt done fboard-0001 --as hermes --reason "the loop is green"
+expect_contains 'state = "done"' cat "$fcard"
+[[ $(grep -c 'claimed_at' "$fcard") -eq 0 ]] || { echo "done left a claim instant behind"; exit 1; }
+expect_exit 0 file_tt verify fboard-0001
+expect_contains 'verified_at = "' cat "$fcard"
+expect_exit 0 file_tt reopen fboard-0001 --reason "not enough evidence"
+expect_contains 'state = "idle"' cat "$fcard"
+[[ $(grep -c 'verified_at' "$fcard") -eq 0 ]] || { echo "reopen left the acceptance behind"; exit 1; }
+
+# Reads are computed from the files.
+expect_contains 'fboard-0001' file_tt status
+expect_contains 'fboard-0001' file_tt list --state idle
+
+# Numbers come from the directory, and a gap is never filled.
+expect_exit 0 file_tt new --title "second file card"
+[[ -f "$frepo/trailchart/fboard/cards/fboard-0002.md" ]] || { echo "file mode new skipped a number"; exit 1; }
+expect_exit 0 file_tt human-done fboard-0002 --reason "filed by hand"
+
+# No database is opened on the way, even when TT_DB names one.
+set +e
+out=$(cd "$frepo" && env -u TT_SERVER -u TT_TOKEN TT_DB="$work/never.db" \
+    "$bin/tt" --source files --project fboard status)
+got=$?
+set -e
+[[ $got -eq 0 && $out == *fboard-0001* ]] || { echo "file mode status failed: $out"; exit 1; }
+[[ ! -e "$work/never.db" ]] || { echo "file mode opened a database"; exit 1; }
+
+# TT_SOURCE is the flag by another name.
+set +e
+out=$(cd "$frepo" && env -u TT_SERVER -u TT_TOKEN -u TT_DB TT_SOURCE=files \
+    "$bin/tt" --project fboard status)
+got=$?
+set -e
+[[ $got -eq 0 && $out == *fboard-0001* ]] || { echo "TT_SOURCE=files did not select the files: $out"; exit 1; }
+
+# What a file cannot promise is refused by name, not by an obscure failure.
+set +e
+msg=$(file_tt settle 2>&1 >/dev/null)
+got=$?
+set -e
+[[ $got -eq 4 && $msg == *"no leases"* ]] || { echo "settle did not refuse by name (exit $got): $msg"; exit 1; }
+set +e
+msg=$(file_tt events 2>&1 >/dev/null)
+got=$?
+set -e
+[[ $got -eq 4 && $msg == *"no event log"* ]] || { echo "events did not refuse by name (exit $got): $msg"; exit 1; }
+
+# History is git's, and a non-repository is told so in one sentence.
+set +e
+msg=$(file_tt log fboard-0001 2>&1)
+got=$?
+set -e
+[[ $got -eq 4 && $msg == *"not inside a git repository"* ]] || {
+    echo "log outside git did not say so (exit $got): $msg"
+    exit 1
+}
+if command -v git >/dev/null; then
+    git -C "$frepo" init -q
+    git -C "$frepo" add -A
+    git -C "$frepo" -c user.name=e2e -c user.email=e2e@example.com commit -qm "first card on file"
+    expect_contains 'first card on file' file_tt log fboard-0001
+fi
 
 echo "e2e ok"

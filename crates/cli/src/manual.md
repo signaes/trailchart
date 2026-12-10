@@ -45,9 +45,10 @@ the work). Report finished work as finished, never as accepted.
 
 ## verbs
 
-These flags work on every verb: `--db <path>`, `--server <url>`, `--token <t>`,
-`-p/--project <slug>`, `--json`, `--event-id <id>`. Each reads an environment
-variable too: `TT_DB`, `TT_SERVER`, `TT_TOKEN`, `TT_PROJECT`, `TT_EVENT_ID`.
+These flags work on every verb: `--source files`, `--db <path>`, `--server <url>`,
+`--token <t>`, `-p/--project <slug>`, `--json`, `--event-id <id>`. Each reads an
+environment variable too: `TT_SOURCE`, `TT_DB`, `TT_SERVER`, `TT_TOKEN`,
+`TT_PROJECT`, `TT_EVENT_ID`.
 
 `--version` is optional everywhere. Leave it out and the CLI reads the card and
 uses the version it just saw. Pass the version from `tt show` when the board must
@@ -226,9 +227,10 @@ created = "2026-12-10T11:00:00Z"
 The remote backend prints the message twice.
 ```
 
-The file carries intent — what this repository needs. The board carries truth —
-who holds the card, how many attempts it took, whether it was accepted. `state`
-in the file means "ready", not "unclaimed"; `pull` overwrites it with the
+The file carries intent — what this repository needs — unless `--source files`
+is given (below), when the file is the whole board. Otherwise the board carries
+truth — who holds the card, how many attempts it took, whether it was accepted.
+`state` in the file means "ready", not "unclaimed"; `pull` overwrites it with the
 board's, so a pull followed by a push sends nothing.
 
 | Verb | Direction | What it does |
@@ -270,6 +272,46 @@ out and the nearest `trailchart/` at or above the working directory is used.
   duplicate id, and a same-project dependency that no file provides.
 - A card never moves project: its id is its path.
 - Nothing git cannot enforce ever enters git: no lease, no token, no event log.
+
+### `--source files`: the files are the board
+
+Pass `--source files` (or `TT_SOURCE=files`) and `tt` reads and writes
+`trailchart/<project>/cards/` directly: no database, no server, no token. This
+is opt-in; without the flag the database stays the default. Asked for by name it
+wins over `--db` and `TT_SERVER`: nothing is inferred from what happens to be
+set. It is the first half of a deliberate flip, so a half-built file backend can
+never be what loses a claim.
+
+- The same verbs work: `claim`, `release`, `done`, `reopen`, `block`, `unblock`,
+  `verify`, `human-done`, `take`, `list`, `status`, `show`, `new` and `log`.
+  `project new` and `project ls` create and list directories.
+- Every write is a read-modify-write of one card file under an exclusive
+  `flock` on `trailchart/<project>/.lock`, so two processes on one machine cannot
+  interleave. The lock does not reach another machine: an edit made elsewhere is
+  a git conflict, and resolving it is the arbitration. `.lock` is an empty file;
+  ignore it in git.
+- `owner` and `claimed_at` live in the front matter. `claimed_at` is written only
+  while the card is `in_progress`, so a claim made three days ago is visibly
+  three days old. `--as` is unauthenticated here: anyone who can write the file
+  can claim to be anyone.
+- There is no `version` in a file. `tt show` prints `v1` because it has no other
+  number to print; leave `--version` out and read a git conflict, not a version,
+  as the sign that someone moved the card. There is no rejection counter either:
+  `reopens` prints 0, and the rejections are the commits that say so.
+- Nothing expires on its own. There is no lease: `claim --lease` is accepted and
+  ignored, `tt renew` refuses with "file mode has no leases" because there is no
+  deadline to push out, and `tt settle` refuses for the same reason. A dead
+  agent's claim stays until someone `release`s or `force-release`s it. That is
+  why the claim instant is recorded.
+- History is git's. `tt log <id>` runs `git log --follow` on the card file, and a
+  directory that is not a git repository is told so in one sentence. There is no
+  event log, so `tt events` refuses; `tt show` still opens with `created`.
+- `tt new` takes the highest number in `cards/` plus one. Gaps are never filled:
+  a missing number is a card that was removed, and reusing it would give two
+  cards one history.
+- `export`, `import`, `pull` and `push` need a board and a file on opposite
+  sides; here they refuse, because the files are the board. `check --dir` still
+  validates them.
 
 ## tokens
 

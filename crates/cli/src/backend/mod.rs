@@ -1,10 +1,15 @@
-//! One interface, two transports: a local SQLite file or a remote server.
+//! One interface, three transports: the repository's files, a local SQLite
+//! file, or a remote server.
 
+mod files;
 mod local;
 mod remote;
 
+pub use files::Files;
 pub use local::Local;
 pub use remote::Remote;
+
+use std::path::Path;
 
 use trailchart_state::{Actor, CardEvent, Command};
 use trailchart_store::{Board, CardView, Outcome, Project, Scope, TokenRow};
@@ -83,4 +88,27 @@ pub trait Backend {
 
     /// List tokens.
     fn tokens(&mut self) -> Result<Vec<TokenRow>, CliError>;
+
+    /// True when the repository's files are the board itself: no database, no
+    /// server, no tokens. Commands that copy between a board and the files have
+    /// nothing to copy.
+    fn is_file_board(&self) -> bool {
+        false
+    }
+
+    /// Create the next numbered card in the repository, when this backend owns
+    /// the files. `Ok(None)` means the backend has no number to allocate.
+    fn create_numbered(
+        &mut self,
+        _dir: Option<&Path>,
+        _title: &str,
+        _body: Option<&str>,
+    ) -> Result<Option<CardView>, CliError> {
+        Ok(None)
+    }
+
+    /// The card's git history, when git is where history lives.
+    fn history(&mut self, _id: &str) -> Result<Option<Vec<String>>, CliError> {
+        Ok(None)
+    }
 }

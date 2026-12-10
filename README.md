@@ -20,6 +20,7 @@ target, install, restart.
 | S2 | `tt` CLI: local and remote, exit codes, idempotent events | **done** |
 | S3 | `trailchartd`: HTTP API with bearer tokens | **done** — live at <your-domain> |
 | S3.5 | Cards as files (`export`, `new`, `import`, `pull`, `push`), `tt log` | **done** |
+| S3.6 | File mode: `--source files` reads and writes the cards themselves (phase 1, opt-in) | **done** |
 | S4 | Human UI: login, board columns, comments | next |
 
 ## Why four states and not five
@@ -204,6 +205,22 @@ The directory name and the manifest's `slug` must agree, card ids are
 directory owns only the cards in it — it is a subset of the project, never a
 mirror, so `export` writes what it was given and `check` says nothing about cards
 that live elsewhere.
+
+### The files as the board (`--source files`)
+
+Pass `--source files` (or `TT_SOURCE=files`) and the cards are the board:
+`claim`, `done`, `block`, `reopen`, `verify` and the rest read and write
+`cards/` directly, with no database and no server. It is opt-in — without the
+flag `tt` still uses `--db` or `TT_SERVER` — and phase 1 of the flip,
+deliberately: a half-built file backend must never be the thing that loses
+someone's claims.
+
+Each write is a read-modify-write of one file under `flock` on
+`trailchart/<project>/.lock`. A file has no `version`, so a git conflict is the
+arbitration and `claimed_at` is how a stale claim stays visible; nothing
+expires, and `--as` is not authenticated. `tt log` is `git log --follow` on the
+card file, and `tt new` allocates the highest number plus one without filling a
+gap.
 
 ## Crates
 

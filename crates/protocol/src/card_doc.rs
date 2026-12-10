@@ -43,6 +43,11 @@ pub struct CardMeta {
     /// Who holds it, as of the last `tt pull`. Never edited by hand.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
+    /// When the current claim began, `YYYY-MM-DDTHH:MM:SSZ`; only while
+    /// `in_progress`. A file has no lease, so this is how a stale claim stays
+    /// visible instead of disappearing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claimed_at: Option<String>,
     /// Claims so far, as of the last `tt pull`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub attempts: u32,
@@ -135,13 +140,26 @@ impl CardDoc {
                 problems.push("state is blocked but blocked_reason is empty".to_owned());
             }
         }
+        if meta.state == CardState::Blocked
+            && meta.blocked_on.as_deref() == Some("dependency")
+            && meta.depends_on.is_empty()
+        {
+            problems.push("blocked on a dependency but depends_on names no card".to_owned());
+        }
+        if meta.claimed_at.is_some() && meta.state != CardState::InProgress {
+            problems.push("claimed_at is set but the card is not in_progress".to_owned());
+        }
         if meta.verified_at.is_some() && meta.state != CardState::Done {
             problems.push("verified_at is set but the card is not done".to_owned());
         }
-        for when in [&meta.created, &meta.verified_at.clone().unwrap_or_default()] {
-            if when.is_empty() {
-                continue;
-            }
+        for when in [
+            Some(&meta.created),
+            meta.claimed_at.as_ref(),
+            meta.verified_at.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
             if stamp::parse(when).is_none() {
                 problems.push(format!("'{when}' is not a YYYY-MM-DDTHH:MM:SSZ timestamp"));
             }

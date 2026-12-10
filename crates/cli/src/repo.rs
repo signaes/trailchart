@@ -15,6 +15,7 @@ use trailchart_protocol::{BoardFile, CardDoc, CardView, format_stamp};
 use trailchart_state::CardState;
 
 /// The directory holding this repository's projects.
+#[derive(Clone)]
 pub struct Repo {
     root: PathBuf,
 }
@@ -261,6 +262,12 @@ pub fn absorb(doc: &mut CardDoc, view: &CardView) -> bool {
         doc.meta.state = state;
     }
     doc.meta.owner = view.owner.clone();
+    // A claim instant belongs to `in_progress` and to file mode. Whoever pulls
+    // a card back to idle must not leave the old claim behind.
+    doc.meta.claimed_at = match doc.meta.state {
+        CardState::InProgress => doc.meta.claimed_at.clone(),
+        _ => None,
+    };
     doc.meta.attempts = view.attempts;
     doc.meta.blocked_on = view.blocked_on.clone();
     doc.meta.blocked_reason = view.blocked_reason.clone();
