@@ -129,9 +129,10 @@ fn replaying_an_event_id_is_a_no_op() {
     assert!(again.replayed);
     assert_eq!(again.card.version, first.card.version);
     assert_eq!(again.card.attempts, 1);
+    // A replay adds nothing: one creation, one claim.
     assert_eq!(
         store.events(Some("demo-1"), None, None, 10).unwrap().len(),
-        1
+        2
     );
 }
 
@@ -282,9 +283,9 @@ fn events_come_back_newest_first() {
         .unwrap();
 
     let events = store.events(Some("demo-1"), None, None, 10).unwrap();
-    assert_eq!(events.len(), 2);
-    assert_eq!(events[0].kind.as_str(), "released");
-    assert_eq!(events[1].kind.as_str(), "claimed");
+    // The history opens with the creation, not with the first claim.
+    let kinds: Vec<&str> = events.iter().map(|event| event.kind.as_str()).collect();
+    assert_eq!(kinds, vec!["released", "claimed", "created"]);
 }
 
 #[test]
@@ -306,8 +307,8 @@ fn events_can_be_narrowed_by_actor_and_instant() {
         )
         .unwrap();
 
-    // Every transition, newest first.
-    assert_eq!(store.events(None, None, None, 0).unwrap().len(), 2);
+    // Every record, newest first: creation plus two transitions.
+    assert_eq!(store.events(None, None, None, 0).unwrap().len(), 3);
     // One actor: the human's override only.
     let human = store.events(None, Some("human"), None, 0).unwrap();
     assert_eq!(human.len(), 1);
@@ -318,7 +319,7 @@ fn events_can_be_narrowed_by_actor_and_instant() {
         1
     );
     // Zero means every row, whatever the table holds.
-    assert_eq!(store.events(None, None, None, 0).unwrap().len(), 2);
+    assert_eq!(store.events(None, None, None, 0).unwrap().len(), 3);
     // Every stored event carries its own identifier, and newer means larger:
     // that is what makes one transition citable on its own.
     let all = store.events(None, None, None, 0).unwrap();
@@ -428,5 +429,14 @@ fn a_database_from_before_projects_upgrades_and_keeps_its_cards() {
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 2, "the upgrade was recorded");
+    assert_eq!(version, 3, "the upgrade was recorded");
+
+    // The upgrade backfilled a creation record, so an old card's history starts
+    // at the beginning too rather than at its first transition.
+    let events = store.events(Some("old-1"), None, None, 0).unwrap();
+    let last = events.last().expect("a creation record");
+    assert_eq!(last.kind.as_str(), "created");
+    assert_eq!(last.actor, "system");
+    assert_eq!(last.at, card.created_at);
+    assert_eq!(last.version, 0);
 }

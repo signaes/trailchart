@@ -2,16 +2,17 @@
 //! hand-edited board honest.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use trailchart_cli::repo::Repo;
 use trailchart_protocol::{CardDoc, CardMeta};
 use trailchart_state::CardState;
 
 fn temp_repo() -> PathBuf {
-    let unique = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or_default();
+    // A counter, not a clock: two tests running in parallel can land in the same
+    // microsecond, share a directory, and one renames the other's project.
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let unique = NEXT.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("trailchart-repo-{}-{unique}", std::process::id()));
     std::fs::create_dir_all(dir.join("trailchart")).unwrap();
     dir

@@ -220,7 +220,14 @@ async fn replaying_an_event_id_changes_nothing() {
         None,
     )
     .await;
-    assert_eq!(events.as_array().unwrap().len(), 1);
+    // One creation plus one claim: a replay adds nothing, which is the point.
+    let kinds: Vec<&str> = events
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| event["kind"].as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(kinds, vec!["claimed", "created"]);
 }
 
 #[tokio::test]

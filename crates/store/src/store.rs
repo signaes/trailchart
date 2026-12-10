@@ -73,6 +73,20 @@ impl Store {
         body: Option<&str>,
         now: i64,
     ) -> Result<CardView, StoreError> {
+        self.create_as(project, id, title, body, &Actor::System, now)
+    }
+
+    /// Create a card and record who did it: creation is a transition too, and a
+    /// history that starts at the first `claim` starts mid-sentence.
+    pub fn create_as(
+        &mut self,
+        project: &str,
+        id: &str,
+        title: &str,
+        body: Option<&str>,
+        actor: &Actor,
+        now: i64,
+    ) -> Result<CardView, StoreError> {
         let card_id = parse_card_id(id)?;
         let project_id = self.project_id(project)?;
         let title = title.trim();
@@ -96,12 +110,28 @@ impl Store {
             ],
         );
         match result {
-            Ok(_) => Ok(CardView::new(
-                &card,
-                project.to_owned(),
-                title.to_owned(),
-                body.map(str::to_owned),
-            )),
+            Ok(_) => {
+                // Version 0: the card's first version is 1, so the creation never
+                // collides with a transition, and it sorts before all of them.
+                let event = CardEvent {
+                    seq: None,
+                    card: card.id.clone(),
+                    kind: EventKind::Created,
+                    actor: actor.label(),
+                    at: card.created_at,
+                    from: CardState::Idle,
+                    to: CardState::Idle,
+                    reason: None,
+                    version: 0,
+                };
+                insert_event(&self.conn, &format!("create:{}", card.id), &event)?;
+                Ok(CardView::new(
+                    &card,
+                    project.to_owned(),
+                    title.to_owned(),
+                    body.map(str::to_owned),
+                ))
+            }
             Err(e) if is_constraint(&e) => {
                 Err(StoreError::Duplicate(format!("card '{}'", card.id)))
             }
@@ -344,7 +374,7 @@ impl Store {
              WHERE (?1 IS NULL OR card = ?1)
                AND (?2 IS NULL OR actor = ?2)
                AND (?3 IS NULL OR at >= ?3)
-             ORDER BY seq DESC LIMIT ?4",
+             ORDER BY at DESC, seq DESC LIMIT ?4",
         )?;
         let rows = stmt.query_map(
             params![

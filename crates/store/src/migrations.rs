@@ -16,6 +16,7 @@ use crate::error::StoreError;
 const MIGRATIONS: &[&str] = &[
     include_str!("schema.sql"),
     include_str!("migrations/002_projects.sql"),
+    include_str!("migrations/003_created_events.sql"),
 ];
 
 /// Bring the database up to the newest schema.

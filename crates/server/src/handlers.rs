@@ -86,15 +86,16 @@ pub async fn create_card(
     headers: HeaderMap,
     Json(body): Json<CreateCard>,
 ) -> Result<Json<CardView>, ApiError> {
-    authenticate(&state, &headers)?;
+    let identity = authenticate(&state, &headers)?;
     let title = body.title.unwrap_or_else(|| body.id.clone());
     let project = body.project.as_deref().unwrap_or(DEFAULT_PROJECT);
     let mut store = state.lock();
-    Ok(Json(store.create(
+    Ok(Json(store.create_as(
         project,
         &body.id,
         &title,
         body.body.as_deref(),
+        &identity.actor,
         now(),
     )?))
 }
