@@ -49,16 +49,17 @@ impl CliError {
 impl From<crate::repo::RepoError> for CliError {
     fn from(err: crate::repo::RepoError) -> Self {
         use crate::repo::RepoError;
+        // Keep the sentence the repo layer wrote: a variant's payload is only
+        // part of it, and a bare path is not an error message.
+        let message = err.to_string();
         match err {
-            RepoError::NoProject(slug) => {
-                Self::NotFound(format!("no project '{slug}' in this repository"))
-            }
+            RepoError::NoProject(_) => Self::NotFound(message),
             // A missing board directory is a usage mistake; a file that cannot
-            // be read is a data problem (rejected); a file that cannot be
-            // touched at all is the machine, not the board.
-            RepoError::NotARepo(why) => Self::Invalid(why),
-            RepoError::Doc(why) => Self::Rejected(why),
-            RepoError::Io(why) => Self::Db(why),
+            // be read is a data problem; one that cannot be touched is the
+            // machine, not the board.
+            RepoError::NotARepo(_) => Self::Invalid(message),
+            RepoError::Doc(_) => Self::Rejected(message),
+            RepoError::Io(_) => Self::Db(message),
         }
     }
 }
@@ -88,7 +89,7 @@ impl From<StoreError> for CliError {
         match err {
             StoreError::NotFound(id) => Self::NotFound(format!("no card '{id}'")),
             StoreError::NoProject(slug) => Self::NotFound(format!("no project '{slug}'")),
-            StoreError::Duplicate(id) => Self::Invalid(format!("card '{id}' already exists")),
+            StoreError::Duplicate(what) => Self::Invalid(format!("{what} already exists")),
             StoreError::Conflict { expected, actual } => Self::Conflict { expected, actual },
             StoreError::Rejected(e) => Self::Rejected(e.to_string()),
             StoreError::Invalid(msg) => Self::Invalid(msg),

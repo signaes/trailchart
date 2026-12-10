@@ -70,7 +70,17 @@ pub fn locate(dir: Option<&Path>) -> Result<Repo, RepoError> {
             };
             Ok(Repo { root })
         }
-        None => Repo::find(&std::env::current_dir().unwrap_or_default()),
+        None => {
+            let here = std::env::current_dir().unwrap_or_default();
+            match Repo::find(&here) {
+                Ok(repo) => Ok(repo),
+                // Nothing to find yet: `new` and `export` create the directory,
+                // and the verbs that only read ask for it explicitly.
+                Err(_) => Ok(Repo {
+                    root: here.join("trailchart"),
+                }),
+            }
+        }
     }
 }
 
