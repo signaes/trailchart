@@ -211,6 +211,9 @@ pub enum Cmd {
         lease: i64,
     },
 
+    /// Reclaim lapsed leases without claiming a card.
+    Settle,
+
     /// One card with its history.
     Show {
         /// Card id.

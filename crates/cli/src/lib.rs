@@ -257,6 +257,11 @@ fn execute(cli: Cli) -> Result<(), CliError> {
             }
         }
 
+        Cmd::Settle => {
+            let settled = backend.settle()?;
+            emit(json, &settled, || render::settled(&settled, now))?;
+        }
+
         Cmd::Show { id, events } => {
             let card = backend
                 .get(&id)?

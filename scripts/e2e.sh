@@ -74,4 +74,19 @@ got=$?
 set -e
 [[ $got -eq 2 ]] || { echo "expected exit 2 for a stale version, got $got"; exit 1; }
 
+# `settle` reclaims a lapsed lease without claiming a card.
+expect_exit 0 "$bin/tt" add lease-card --title "lapses"
+expect_exit 0 "$bin/tt" claim lease-card --as hermes --lease 1
+sleep 2
+set +e
+settled=$("$bin/tt" settle)
+got=$?
+set -e
+[[ $got -eq 0 ]] || { echo "expected exit 0 from 'settle', got $got"; exit 1; }
+[[ $settled == *lease-card* ]] || { echo "settle did not report lease-card: $settled"; exit 1; }
+"$bin/tt" show lease-card --json | grep -q '"state": "idle"' || { echo "settle did not return lease-card to the pool"; exit 1; }
+"$bin/tt" show lease-card --json | grep -q '"owner": null' || { echo "settle left an owner on lease-card"; exit 1; }
+# A second run has nothing left to do, and says so instead of staying silent.
+[[ $("$bin/tt" settle) == "nothing to reclaim" ]] || { echo "settle with no lapsed leases should say 'nothing to reclaim'"; exit 1; }
+
 echo "e2e ok"

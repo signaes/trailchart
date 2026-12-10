@@ -121,6 +121,26 @@ pub fn events(events: &[CardEvent], now: i64) -> String {
     out.trim_end().to_owned()
 }
 
+/// The leases a `settle` reclaimed. Silence would look like success.
+pub fn settled(events: &[CardEvent], now: i64) -> String {
+    if events.is_empty() {
+        return "nothing to reclaim".to_owned();
+    }
+    let mut out = format!("reclaimed {} lapsed lease(s)\n", events.len());
+    for event in events {
+        let _ = writeln!(
+            out,
+            "  {:<ID$} {:>7}  {} -> {} (v{})",
+            event.card.to_string(),
+            util::age(event.at, now),
+            event.from.as_str(),
+            event.to.as_str(),
+            event.version
+        );
+    }
+    out.trim_end().to_owned()
+}
+
 /// What one command did.
 pub fn outcome(outcome: &Outcome, now: i64) -> String {
     let view = &outcome.card;
