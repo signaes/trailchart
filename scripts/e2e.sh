@@ -186,4 +186,9 @@ expect_contains 'pulled into 0 cards' "$bin/tt" pull --dir "$work/repo"
 after=$(shasum "$work/repo/trailchart/e2e/cards/e2e-0001.md" | cut -d" " -f1)
 [[ $before == "$after" ]] || { echo "pull rewrote an unchanged file"; exit 1; }
 
+# `new` also starts a project directory: the first card of a fresh repository.
+expect_exit 0 env TT_TOKEN="$human" "$bin/tt" --project fresh new --title "first ever" --dir "$work/fresh"
+[[ -f "$work/fresh/trailchart/fresh/cards/fresh-0001.md" ]] || { echo "new did not start the project"; exit 1; }
+expect_exit 0 "$bin/tt" check --dir "$work/fresh"
+
 echo "e2e ok"

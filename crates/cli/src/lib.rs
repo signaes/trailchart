@@ -253,7 +253,19 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         Cmd::New { title, body, dir } => {
             let repo = repo::locate(dir.as_deref())?;
             let slug = pick_project(backend.project(), &repo)?;
-            let project = repo.load(&slug)?;
+            // A brand-new repository has no directory yet; `new` is the verb
+            // that creates one, the same way `export` does.
+            let project = match repo.load(&slug) {
+                Ok(project) => project,
+                Err(repo::RepoError::NoProject(_)) => repo.create(&slug, None)?,
+                Err(err) => return Err(err.into()),
+            };
+            // The board must know the project before it can hold a card in it.
+            // Creating one is a human act, so an agent on a fresh project gets
+            // the same 403 it would get from `tt project new`.
+            if !backend.projects()?.iter().any(|known| known.slug == slug) {
+                backend.create_project(&slug, None)?;
+            }
             let id = format!("{slug}-{:04}", project.next_number());
             let view = backend.create(&id, &title, body.as_deref())?;
             project.write_card(&card_doc(&view, &slug)?)?;

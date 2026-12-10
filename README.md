@@ -153,9 +153,15 @@ trailchart/
 ```
 
 ```sh
-tt --project demo export --dir .   # write the project's cards from the board
-tt check --dir .                   # every manifest and card, exit 4 if anything is wrong
+tt --project demo export --dir .              # write the project's cards from the board
+tt --project demo new --title "Fix rounding"  # next number, on the board and on disk
+tt check --dir .                              # every manifest and card, exit 4 on problems
+tt import --dir .                             # create cards that exist only in files
+tt pull --dir .                               # copy state, owner, attempts, acceptance into files
 ```
+
+`new` starts the project too, which is a human act: an agent token gets the same
+403 `tt project new` would give it.
 
 The directory name and the manifest's `slug` must agree, card ids are
 `<slug>-<number>`, and a card never moves project: its id is its path. A project
