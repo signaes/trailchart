@@ -24,9 +24,11 @@
 mod card;
 mod id;
 mod machine;
+mod reconcile;
 
 pub use card::{BlockedOn, Card, CardState, Invariant, LeaseSecs, Timestamp};
 pub use id::{AgentId, CardId, IdError};
 pub use machine::{
     Actor, CardEvent, Command, EventKind, Transition, TransitionError, apply, settle,
 };
+pub use reconcile::{Decision, Intent, Snapshot, reconcile};

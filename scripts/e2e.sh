@@ -47,7 +47,10 @@ expect_exit() {
 
 # Assert a pattern in a command's output. Capture first, then match: piping into
 # `grep -q` closes the pipe on the first hit, the producer dies of SIGPIPE, and
-# `set -o pipefail` turns a passing check into a failure.
+# `set -o pipefail` turns a passing check into a failure. Prefer quote-free
+# regexes (`state.*done`) over literals with embedded double quotes: the quotes
+# travel badly through shells and tooling, and the failure looks like a missing
+# value rather than a broken pattern.
 expect_contains() {
     local pattern=$1; shift
     local out
@@ -74,16 +77,16 @@ expect_exit 7 "$bin/tt" token add opencode
 
 export TT_TOKEN=$human
 expect_exit 0 "$bin/tt" verify e2e-card
-expect_contains '"state": "done"' "$bin/tt" status --json
+expect_contains 'state.*done' "$bin/tt" status --json
 expect_contains '"verified"' "$bin/tt" events --json
 
 # A human closes work they did themselves: completion and acceptance, one step.
 expect_exit 0 "$bin/tt" add human-card --title "done by hand"
 expect_exit 7 env TT_TOKEN="$agent" "$bin/tt" human-done human-card --reason "an agent tried"
 expect_exit 0 "$bin/tt" human-done human-card --reason "wrote the migration myself"
-expect_contains '"state": "done"' "$bin/tt" show human-card --json
-expect_contains '"verified_at": [0-9]' "$bin/tt" show human-card --json
-expect_contains '"owner": null' "$bin/tt" show human-card --json
+expect_contains 'state.*done' "$bin/tt" show human-card --json
+expect_contains 'verified_at.*[0-9]' "$bin/tt" show human-card --json
+expect_contains 'owner.*null' "$bin/tt" show human-card --json
 
 # A stale version must surface as exit 2 even through the API.
 export TT_TOKEN=$agent
@@ -105,8 +108,8 @@ got=$?
 set -e
 [[ $got -eq 0 ]] || { echo "expected exit 0 from 'settle', got $got"; exit 1; }
 [[ $settled == *lease-card* ]] || { echo "settle did not report lease-card: $settled"; exit 1; }
-expect_contains '"state": "idle"' "$bin/tt" show lease-card --json
-expect_contains '"owner": null' "$bin/tt" show lease-card --json
+expect_contains 'state.*idle' "$bin/tt" show lease-card --json
+expect_contains 'owner.*null' "$bin/tt" show lease-card --json
 # A second run has nothing left to do, and says so instead of staying silent.
 [[ $("$bin/tt" settle) == "nothing to reclaim" ]] || { echo "settle with no lapsed leases should say 'nothing to reclaim'"; exit 1; }
 
@@ -115,8 +118,8 @@ expect_exit 0 env TT_TOKEN="$human" "$bin/tt" project new demo --title "Demo"
 expect_contains 'demo' "$bin/tt" project ls
 expect_exit 7 env TT_TOKEN="$agent" "$bin/tt" project new ghost
 expect_exit 0 env TT_TOKEN="$human" "$bin/tt" --project demo add demo-1 --title "inside demo"
-expect_contains '"project": "demo"' "$bin/tt" show demo-1 --json
-expect_contains '"project": "default"' "$bin/tt" show lease-card --json
+expect_contains 'project.*demo' "$bin/tt" show demo-1 --json
+expect_contains 'project.*default' "$bin/tt" show lease-card --json
 # Narrowing hides the other projects; leaving it out shows everything.
 set +e
 narrowed=$("$bin/tt" --project demo status --json)
@@ -160,7 +163,7 @@ expect_exit 1 "$bin/tt" check --dir "$work/empty"
 # Numbered creation writes both sides, and refuses to guess the project.
 expect_exit 0 env TT_TOKEN="$human" "$bin/tt" --project e2e new --title "second" --dir "$work/repo"
 [[ -f "$work/repo/trailchart/e2e/cards/e2e-0002.md" ]] || { echo "new wrote no card file"; exit 1; }
-expect_contains '"id": "e2e-0002"' "$bin/tt" show e2e-0002 --json
+expect_contains 'id.*e2e-0002' "$bin/tt" show e2e-0002 --json
 
 # A card written by hand imports exactly once.
 cat >"$work/repo/trailchart/e2e/cards/e2e-0003.md" <<'CARD'
@@ -190,5 +193,27 @@ after=$(shasum "$work/repo/trailchart/e2e/cards/e2e-0001.md" | cut -d" " -f1)
 expect_exit 0 env TT_TOKEN="$human" "$bin/tt" --project fresh new --title "first ever" --dir "$work/fresh"
 [[ -f "$work/fresh/trailchart/fresh/cards/fresh-0001.md" ]] || { echo "new did not start the project"; exit 1; }
 expect_exit 0 "$bin/tt" check --dir "$work/fresh"
+
+# `push` sends what the files declare, and settles when they already agree.
+expect_exit 0 "$bin/tt" check --dir "$work/repo"
+# A card claimed on the board, released in the file: the push hands it back.
+expect_exit 0 env TT_TOKEN="$agent" "$bin/tt" claim e2e-0002 --as hermes
+printf '+++\nid = "e2e-0002"\ntitle = "second"\nstate = "idle"\ncreated = "2026-12-10T11:00:00Z"\n+++\n\nsecond\n' >"$work/repo/trailchart/e2e/cards/e2e-0002.md"
+expect_contains 'pushed 1 cards' "$bin/tt" --project e2e push --as hermes --dir "$work/repo"
+expect_contains 'state.*idle' "$bin/tt" show e2e-0002 --json
+# Idempotent: the same files, pushed again, send nothing.
+expect_contains 'pushed 0 cards' "$bin/tt" --project e2e push --as hermes --dir "$work/repo"
+# The file finishes work the agent holds.
+expect_exit 0 env TT_TOKEN="$agent" "$bin/tt" claim e2e-0002 --as hermes
+printf '+++\nid = "e2e-0002"\ntitle = "second"\nstate = "done"\ncreated = "2026-12-10T11:00:00Z"\n+++\n\nsecond\n' >"$work/repo/trailchart/e2e/cards/e2e-0002.md"
+expect_contains 'pushed 1 cards' "$bin/tt" --project e2e push --as hermes --dir "$work/repo"
+expect_contains 'state.*done' "$bin/tt" show e2e-0002 --json
+# The file parks work: a block carries the file's reason.
+printf '+++\nid = "e2e-0003"\ntitle = "written in the editor"\nstate = "blocked"\nblocked_on = "human"\nblocked_reason = "which host?"\ncreated = "2026-12-10T11:00:00Z"\n+++\n\nprose\n' >"$work/repo/trailchart/e2e/cards/e2e-0003.md"
+expect_contains 'pushed 1 cards' "$bin/tt" --project e2e push --as hermes --dir "$work/repo"
+expect_contains 'blocked_reason.*which host' "$bin/tt" show e2e-0003 --json
+# Asking for something the board cannot do from here is reported, not forced.
+printf '+++\nid = "e2e-0003"\ntitle = "written in the editor"\nstate = "done"\ncreated = "2026-12-10T11:00:00Z"\n+++\n\nprose\n' >"$work/repo/trailchart/e2e/cards/e2e-0003.md"
+expect_exit 4 "$bin/tt" --project e2e push --as hermes --dir "$work/repo"
 
 echo "e2e ok"

@@ -120,6 +120,16 @@ pub enum Cmd {
         dir: Option<PathBuf>,
     },
 
+    /// Send the state the files declare to the board, one legal command per card.
+    Push {
+        /// The trailchart/ directory (default: search upwards from here).
+        #[arg(long, value_name = "PATH")]
+        dir: Option<PathBuf>,
+        /// Who is pushing: an agent name, or `human`.
+        #[arg(long = "as", env = "TT_AGENT", value_name = "AGENT")]
+        agent: String,
+    },
+
     /// Create a card in `idle`.
     Add {
         /// Card id, e.g. `demo-rounding`.

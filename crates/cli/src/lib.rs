@@ -21,7 +21,7 @@ use args::{BlockReason, Cli, Cmd, ProjectCmd, ScopeChoice, TokenCmd};
 use backend::{Backend, Local, Remote};
 use error::CliError;
 use trailchart_protocol::CardView;
-use trailchart_state::{Actor, BlockedOn, CardId, CardState, Command};
+use trailchart_state::{Actor, BlockedOn, CardId, CardState, Command, Decision, Intent, reconcile};
 use trailchart_store::{Scope, Store};
 
 /// Turn a card as the board knows it into a card file.
@@ -94,6 +94,28 @@ fn projects_to_touch(repo: &repo::Repo, explicit: Option<&str>) -> Result<Vec<St
         Some(slug) => Ok(vec![slug.to_owned()]),
         None => Ok(repo.projects()?),
     }
+}
+
+/// The three facts reconciliation needs, read off a wire view.
+fn snapshot(view: &CardView) -> Result<trailchart_state::Snapshot, CliError> {
+    use trailchart_state::{AgentId, CardState};
+    let state = CardState::parse(&view.state).ok_or_else(|| {
+        CliError::Rejected(format!(
+            "card '{}' has unknown state '{}'",
+            view.id, view.state
+        ))
+    })?;
+    let owner = view
+        .owner
+        .as_ref()
+        .map(|name| AgentId::parse(name.clone()))
+        .transpose()
+        .map_err(|e| CliError::Rejected(format!("card '{}': {e}", view.id)))?;
+    Ok(trailchart_state::Snapshot {
+        state,
+        owner,
+        version: view.version,
+    })
 }
 
 fn require_repo(repo: &repo::Repo) -> Result<(), CliError> {
@@ -318,6 +340,62 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                 println!("{}", json!({ "updated": updated, "absent": missing }));
             } else {
                 println!("pulled into {updated} cards, {missing} not on the board");
+            }
+        }
+
+        Cmd::Push { dir, agent } => {
+            let actor = util::actor(&agent)?;
+            let repo = repo::locate(dir.as_deref())?;
+            require_repo(&repo)?;
+            let (mut sent, mut settled) = (0, 0);
+            let mut stuck = Vec::new();
+            for slug in projects_to_touch(&repo, backend.project())? {
+                let project = repo.load(&slug)?;
+                for doc in &project.cards {
+                    let Some(view) = backend.get(&doc.meta.id)? else {
+                        stuck.push(format!(
+                            "{}: not on the board; run `tt import`",
+                            doc.meta.id
+                        ));
+                        continue;
+                    };
+                    let board = snapshot(&view)?;
+                    let why = format!("pushed from trailchart/{slug}/{}", doc.meta.id);
+                    let intent = Intent {
+                        state: doc.meta.state,
+                        blocked_on: doc.meta.blocked_on.as_deref().and_then(BlockedOn::parse),
+                        blocked_reason: doc.meta.blocked_reason.as_deref(),
+                        lease: 1800,
+                        why: &why,
+                    };
+                    match reconcile(&intent, &board, &actor) {
+                        Decision::Settled => settled += 1,
+                        Decision::Send(command) => {
+                            // Deterministic per (card, from, to): a retry after a
+                            // timeout replays instead of applying twice.
+                            let event_id = format!(
+                                "push:{}:{}->{}",
+                                doc.meta.id,
+                                board.state.as_str(),
+                                doc.meta.state.as_str()
+                            );
+                            backend.apply(&actor, &doc.meta.id, &command, &event_id)?;
+                            sent += 1;
+                        }
+                        Decision::Stuck(why) => stuck.push(format!("{}: {why}", doc.meta.id)),
+                    }
+                }
+            }
+            if json {
+                println!(
+                    "{}",
+                    json!({ "sent": sent, "settled": settled, "stuck": stuck })
+                );
+            } else {
+                println!("pushed {sent} cards, {settled} already settled");
+            }
+            if !stuck.is_empty() {
+                return Err(CliError::Rejected(stuck.join("\n")));
             }
         }
 
