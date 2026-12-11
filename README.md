@@ -58,6 +58,7 @@ prints the whole contract from the binary, offline and with no database, and
 | S3.5 | Cards as files (`export`, `new`, `import`, `pull`, `push`), `tt log` | **done** |
 | S3.6 | File mode: `--source files` reads and writes the cards themselves (phase 1, opt-in) | **done** |
 | S3.7 | File mode is the default source; the verbs that lose meaning refuse or no-op | **done** |
+| S3.8 | One crate, one module per layer: five crates collapsed, the boundary check greps modules | **done** |
 | S4 | Human UI: login, board columns, comments | next |
 
 ## Why four states and not five
@@ -192,9 +193,11 @@ repository can namespace its cards by prefixing them with the project slug.
 
 ## Card files
 
-A card can live in a repository as a file: TOML front matter for the facts,
-markdown for the prose. The file and the board answer different questions, and
-nothing crosses in the direction it does not belong:
+A card **is** a file: TOML front matter for the facts, markdown for the prose. That
+is the default mode — with no `--db` and no `--server`, these files are the board.
+The picture below is the other mode, where a database or a server owns the truth
+and a file and a board answer different questions, with nothing crossing in the
+direction it does not belong:
 
 ```mermaid
 flowchart LR
@@ -222,8 +225,12 @@ created = "2026-12-10T11:00:00Z"
 The remote backend prints the message twice.
 ```
 
-`state` in the file is the repository's intent (`idle` means ready); `owner`,
-`attempts` and `verified_at` are written by `tt pull` and never by hand. `check`
+`state` in the file is the truth in the default mode, and the repository's intent
+when a database owns the board; `owner`, `claimed_at` and `verified_at` are written
+by the verbs (`claim`, `done`, `verify`) and never by hand, and `tt pull` copies
+those facts from the board when one exists. In the default mode the four transfer
+verbs retire: `export` and `import` refuse, `pull` and `push` are no-ops, because
+the files already are the board. `check`
 refuses a file whose id does not match its project directory, whose blocked state
 has no reason, or whose acceptance (`verified_at`) is earlier than its `created`:
 an acceptance that predates the card is a merge artefact or a hand edit, and it
