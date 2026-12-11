@@ -35,12 +35,13 @@ docker compose up -d --build                                  # trailchartd, SQL
 docker compose run --rm server token add human --scope human  # printed once: the referee's token
 docker compose run --rm server token add hermes               # printed once: the worker's token
 export TT_SERVER=http://127.0.0.1:9180 TT_TOKEN=tt_… TT_AGENT=human
-tt --project demo new --title "Fold the 404 message"          # a project is a human act
+tt --project demo new --title "Fold the 404 message"          # any unbound token may create one
 ```
 
 The agent's shell is the same loop with its own token —
 `export TT_TOKEN=<the hermes token> TT_AGENT=hermes`, then `tt take`. A project
-is created once, by a human; agents work inside it from then on.
+is created once, by any unbound token; a token minted with `--project` acts only
+inside its own and is refused everywhere else.
 
 [Exit codes](#exit-codes) are the table a harness should branch on: `2` means the
 card moved, so re-read it; `4` means that transition is illegal from here. `tt man`
@@ -187,7 +188,7 @@ The board is partitioned. Every card belongs to exactly one project, and the
 default one (`default`) holds everything created before projects existed.
 
 ```sh
-tt project new demo --title "Demo"     # humans only; the slug prefixes its card ids
+tt project new demo --title "Demo"     # unbound tokens; the slug prefixes its card ids
 tt project ls                          # slug, card count, title
 tt --project demo status               # narrow any read
 TT_PROJECT=demo tt claim demo-0007     # or pin it for a session
@@ -278,8 +279,8 @@ all. `--project` only narrows `import` and `pull` to one of the projects the
 directory actually holds; naming one it does not hold is a usage error (exit 1)
 that lists both what was asked for and what is there.
 
-`new` starts the project too, which is a human act: an agent token gets the same
-403 `tt project new` would give it.
+`new` starts the project too, under the same rule as `tt project new`: an unbound
+token may, a project-bound one gets a 403 naming its binding.
 
 The directory name and the manifest's `slug` must agree, card ids are
 `<slug>-<number>`, and a card never moves project: its id is its path. A project

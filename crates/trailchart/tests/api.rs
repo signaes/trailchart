@@ -480,33 +480,80 @@ async fn a_human_can_close_work_they_did_themselves() {
 }
 
 #[tokio::test]
-async fn only_a_human_can_create_a_project() {
+async fn an_unbound_agent_token_may_create_a_project() {
     let (app, agent, human) = fixture();
     let body = json!({ "slug": "demo" });
-    let (status, _) = call(
-        app.clone(),
-        "POST",
-        "/api/v1/projects",
-        Some(&agent),
-        Some(body.clone()),
-    )
-    .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-
     let (status, project) = call(
         app.clone(),
         "POST",
         "/api/v1/projects",
-        Some(&human),
+        Some(&agent),
         Some(json!({ "slug": "demo", "title": "Demo" })),
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::OK, "{project}");
     assert_eq!(project["slug"], "demo");
     assert_eq!(project["cards"], 0);
 
-    let (status, duplicate) = call(app, "POST", "/api/v1/projects", Some(&human), Some(body)).await;
+    // Idempotence is not a thing here: a second create of the same slug is refused.
+    let (status, duplicate) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/projects",
+        Some(&agent),
+        Some(body),
+    )
+    .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{duplicate}");
+
+    // A human is never bound, so the same endpoint stays open to it.
+    let (status, other) = call(
+        app,
+        "POST",
+        "/api/v1/projects",
+        Some(&human),
+        Some(json!({ "slug": "human-made" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{other}");
+}
+
+#[tokio::test]
+async fn a_bound_agent_token_cannot_create_another_project() {
+    let mut store = Store::open_in_memory().unwrap();
+    store.create_project("bound", None, NOW).unwrap();
+    let bound = store
+        .add_token("bound-agent", Scope::Agent, Some("bound"), NOW)
+        .unwrap();
+    let app = router(App::new(store));
+
+    let (status, body) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/projects",
+        Some(&bound),
+        Some(json!({ "slug": "other" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"], "forbidden");
+    let message = body["message"].as_str().unwrap_or_default();
+    assert!(message.contains("bound to project 'bound'"), "{message}");
+    assert!(
+        message.contains("cannot create another project"),
+        "{message}"
+    );
+
+    // The binding confines the token, it does not disable it: its own project still works.
+    let (status, card) = call(
+        app,
+        "POST",
+        "/api/v1/cards",
+        Some(&bound),
+        Some(json!({ "id": "bound-1", "project": "bound" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{card}");
 }
 
 #[tokio::test]

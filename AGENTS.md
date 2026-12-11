@@ -72,8 +72,9 @@ card ids (`demo-0007`). Three rules hold the model together:
   board.
 - **A card never moves between projects.** The id would lie about where the card
   lives, and every file path derived from it would break.
-- **Projects are structural, so only a human may create one.** Agents create
-  cards; humans decide how the board is partitioned.
+- **Projects are structural, so a bound token may not create one.** An unbound
+  agent token may partition the board; a token minted with `--project` acts only
+  inside that project, and creating another is refused like any out-of-scope write.
 
 `--project` narrows any read, and `TT_PROJECT` pins it for a session.
 

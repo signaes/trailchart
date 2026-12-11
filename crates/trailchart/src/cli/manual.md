@@ -118,8 +118,9 @@ Defaults and traps:
 - `show --events 0` prints the card with no history.
 
 Other verbs: `add <id> [--title] [--body]` creates a card with an id you choose;
-`init` creates the local database; `project new <slug> [--title]` and
-`project ls` are human-only; `doctor` prints the resolved target and card counts.
+`init` creates the local database; `project new <slug> [--title]` needs an
+unbound token (a project-bound one is refused, exit 7) while `project ls` is open
+to every token; `doctor` prints the resolved target and card counts.
 The repo verbs (`check`, `export`, `new`, `import`, `pull`, `push`) are in
 `files`; the token verbs are in `tokens`.
 
@@ -376,7 +377,9 @@ refuses to run (exit 1); a token that is unknown or revoked gets exit 6.
   with the token's identity and refuses a mismatch with 403 — exit 7. Omit `--as`
   and the CLI sends `TT_AGENT`.
 - A human token spans every project and may run the human-only verbs: `verify`,
-  `force-release`, `human-done`, `project new`, and all of `token`.
+  `force-release`, `human-done`, and all of `token`.
+- An unbound token, agent or human, may create a project (`project new`, and
+  `new` in files mode); a project-bound token is refused, exit 7.
 - An agent token is one agent. It cannot verify, force-release or administer
   tokens; the refusal is exit 7, not exit 4, because the verb exists and you are
   not allowed to run it.

@@ -42,6 +42,20 @@ fn require_human(identity: &TokenIdentity) -> Result<(), ApiError> {
     }
 }
 
+/// A project is board structure, not a verdict.
+///
+/// An unbound token may partition the board, agent or human alike; a token bound
+/// to one project acts only inside it, so creating another is the same refusal
+/// `access.rs` gives a card write. Humans are never bound, so they pass here too.
+fn require_may_create_project(identity: &TokenIdentity) -> Result<(), ApiError> {
+    match identity.bound_project() {
+        None => Ok(()),
+        Some(bound) => Err(ApiError::Forbidden(format!(
+            "this token is bound to project '{bound}'; it cannot create another project"
+        ))),
+    }
+}
+
 /// `?project=slug`: narrow a read to one project.
 fn project_of(params: &HashMap<String, String>) -> Option<&str> {
     params
@@ -196,7 +210,7 @@ pub async fn create_project(
     Json(body): Json<NewProject>,
 ) -> Result<Json<Project>, ApiError> {
     let identity = authenticate(&state, &headers)?;
-    require_human(&identity)?;
+    require_may_create_project(&identity)?;
     let mut store = state.lock();
     Ok(Json(store.create_project(
         &body.slug,
