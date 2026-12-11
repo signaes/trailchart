@@ -1,0 +1,41 @@
+# trailchartd with its SQLite database on a named volume.
+#
+#   docker compose up -d --build
+#   docker compose run --rm server token add human --scope human   # the referee
+#   docker compose run --rm server token add hermes                # a worker
+#   docker compose run --rm server token ls
+#
+# `token add` runs the same image through `tt` (the entrypoint dispatches), opens
+# the same volume, and prints the token once — it is stored as SHA-256 and cannot
+# be printed again. Do this before the first client connects; there is no HTTP
+# route that mints a token. Creating a project is a human act, so the human token
+# comes first and the first project is made with it; to bind a worker to that
+# project once it exists, `docker compose run --rm server token add scout
+# --project <slug>`.
+#
+# The port is published on 127.0.0.1 only. trailchartd trusts the network
+# boundary and speaks plain HTTP, so put TLS in front of it (Caddy, nginx,
+# tailscale) and point that at 127.0.0.1:9180 — never expose 9180 directly, a
+# bearer token over the open internet is a token everyone has.
+#
+# Nothing here is a flag the binary does not have: TT_DB and TT_BIND are what
+# `trailchartd --help` documents, and the defaults inside the container are the
+# same /data path the volume is mounted on.
+
+services:
+  server:
+    build: .
+    image: trailchartd:0.1.0
+    restart: unless-stopped
+    environment:
+      TT_DB: /data/trailchart.db
+      # Reachable from the host through the mapping below, and nowhere else.
+      TT_BIND: 0.0.0.0:9180
+      # RUST_LOG: trailchart_server=debug,tower_http=debug
+    ports:
+      - "127.0.0.1:9180:9180"
+    volumes:
+      - board:/data
+
+volumes:
+  board:

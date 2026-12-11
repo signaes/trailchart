@@ -12,7 +12,7 @@ mod error;
 mod stamp;
 mod view;
 
-pub use board_file::BoardFile;
+pub use board_file::{BoardFile, FORMAT_VERSION};
 pub use card_doc::{CardDoc, CardMeta, DocError};
 pub use command::{CommandRequest, CreateCard, RequestError, ValidatedCommand};
 pub use error::ErrorBody;

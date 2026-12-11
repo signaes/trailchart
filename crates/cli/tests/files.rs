@@ -18,11 +18,7 @@ fn temp_repo() -> PathBuf {
     // A home of its own, so the default database path is somewhere this test can
     // look: file mode must never create one there.
     std::fs::create_dir_all(root.join("home")).unwrap();
-    let board = BoardFile {
-        slug: "demo".to_owned(),
-        title: "Demo".to_owned(),
-        description: None,
-    };
+    let board = BoardFile::new("demo", "Demo");
     std::fs::write(
         root.join("trailchart/demo/board.toml"),
         board.render().unwrap(),

@@ -172,11 +172,7 @@ impl Repo {
         }
         fs::create_dir_all(dir.join("cards"))
             .map_err(|e| RepoError::Io(format!("cannot create {}: {e}", dir.display())))?;
-        let file = BoardFile {
-            slug: slug.to_owned(),
-            title: title.map(str::to_owned).unwrap_or_else(|| slug.to_owned()),
-            description: None,
-        };
+        let file = BoardFile::new(slug, title.unwrap_or(slug));
         write(&dir.join("board.toml"), &file.render().map_err(doc)?)?;
         Ok(ProjectDir {
             dir,

@@ -260,11 +260,7 @@ fn two_project_repo(root: &Path) {
     for slug in ["alpha", "beta"] {
         let dir = root.join("trailchart").join(slug);
         std::fs::create_dir_all(dir.join("cards")).unwrap();
-        let board = BoardFile {
-            slug: slug.to_owned(),
-            title: slug.to_owned(),
-            description: None,
-        };
+        let board = BoardFile::new(slug, slug);
         std::fs::write(dir.join("board.toml"), board.render().unwrap()).unwrap();
         std::fs::write(
             dir.join("cards").join(format!("{slug}-0001.md")),

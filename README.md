@@ -11,6 +11,42 @@ Binary: `trailchart` (alias `tt`)
 front. `deploy/remote-deploy.sh <ssh-host>` ships a change: rsync, build on the
 target, install, restart.
 
+## Quickstart
+
+Local, as files: no database, no server, no token. `tt` reads and writes
+`trailchart/<project>/` in the repository where the work happens, so the plan is
+reviewed and versioned next to the code.
+
+```sh
+cargo install --path crates/cli                        # once: `tt` and `trailchart` on PATH
+tt project new demo --title "Demo"                     # trailchart/demo/board.toml (version = 1) and cards/
+tt new --title "Fold the 404 message"                  # card demo-0001, numbered for you
+```
+
+From there `TT_AGENT=hermes tt take` claims the longest-idle card, `tt status`
+orders the board by what needs attention, and `tt check --dir .` validates every
+manifest and card. `claim`, `renew`, `block` and `done` write the card file
+itself. Nothing to initialise, nothing to keep running: git is the transport.
+
+The server, when one machine should arbitrate for several: five commands.
+
+```sh
+docker compose up -d --build                                  # trailchartd, SQLite on a named volume
+docker compose run --rm server token add human --scope human  # printed once: the referee's token
+docker compose run --rm server token add hermes               # printed once: the worker's token
+export TT_SERVER=http://127.0.0.1:9180 TT_TOKEN=tt_… TT_AGENT=human
+tt --project demo new --title "Fold the 404 message"          # a project is a human act
+```
+
+The agent's shell is the same loop with its own token —
+`export TT_TOKEN=<the hermes token> TT_AGENT=hermes`, then `tt take`. A project
+is created once, by a human; agents work inside it from then on.
+
+[Exit codes](#exit-codes) are the table a harness should branch on: `2` means the
+card moved, so re-read it; `4` means that transition is illegal from here. `tt man`
+prints the whole contract from the binary, offline and with no database, and
+`skills/trailchart/` is the same contract as a skill an agent runtime can load.
+
 ## Status
 
 | Slice | Scope | State |
@@ -126,11 +162,17 @@ sequenceDiagram
 cargo build --release
 install -m755 target/release/trailchart target/release/trailchartd ~/.local/bin/
 ln -sf trailchart ~/.local/bin/tt
-tt init --db ~/.local/share/trailchart/trailchart.db   # a database, if you want one
 ```
 
-With no `--db` and no `TT_SERVER`, `tt` works on the `trailchart/` directory at or
-above the working directory: the files are the board, and no database is opened.
+That is the whole install: with no `--db` and no `TT_SERVER`, `tt` works on the
+`trailchart/` directory at or above the working directory — the files are the
+board, and no database is opened.
+
+A database is optional and always explicit, never a prerequisite:
+
+```sh
+tt init --db ~/.local/share/trailchart/trailchart.db   # only for the SQLite board
+```
 
 ## Projects
 
@@ -192,7 +234,7 @@ A repository holds as many projects as it needs, one directory each:
 ```text
 trailchart/
   demo/
-    board.toml          # slug = "demo", title
+    board.toml          # version = 1, slug = "demo", title
     cards/
       demo-0001.md
   agent-configs/
@@ -200,6 +242,13 @@ trailchart/
     cards/
       agent-configs-0001.md
 ```
+
+`board.toml` carries `version` on its first line, then `slug`, `title` and an
+optional `description`. The version is the *file format*, not the crate's: it is
+`1` today, `tt` writes it, and a manifest with no version or one this build does
+not know is refused with a message naming the version it understands, rather than
+half-read. A format that is about to be somebody else's data has to say which
+format it is before there is a second one.
 
 ```sh
 tt --project demo export --dir .              # write the project's cards from the board
@@ -282,6 +331,33 @@ would let the server move to its own repository without touching the core.
 
 Agents coordinate through six verbs. Every command prints one line; `--json`
 prints the full card or outcome.
+
+### Give this to your agent
+
+Paste it into whatever file holds your agent's instructions. It is the short
+form; `tt man` is the long one, and it comes out of the binary, so it cannot
+drift from the CLI.
+
+```text
+You coordinate work through a trailchart board with the `tt` CLI. Six verbs:
+take/claim, renew, release, block, done, show.
+
+- `tt take` reclaims lapsed leases and claims the longest-idle card;
+  `tt claim <id> --lease <seconds>` takes a specific one. `tt show <id>` before
+  you write: that is the version you are acting on.
+- Renew, or release. A claim carries a lease: push it out with
+  `tt renew <id> --lease 3600` before it lapses, or hand the card back with
+  `tt release <id>`. Renewing is not progress and never counts as an attempt.
+- Stuck on a decision? `tt block <id> --on human --reason "<the decision you
+  need>"` rather than guessing. It is the only state that outlives the lease.
+- Finish with `tt done <id> --reason "<what changed, and the test that proves
+  it>"`. `done` is not accepted: only a human `verify` sets `verified_at`. Never
+  report finished work as accepted.
+- Exit 2 means the card moved under you: re-read with `tt show <id>` and retry
+  from what you just read. 0 ok, 1 usage, 2 conflict, 3 no such card, 4 illegal
+  transition (do not retry), 5 transport or database, 6 bad token, 7 forbidden.
+- `tt man` prints the full contract from the binary. This is the short form.
+```
 
 ```sh
 export TT_AGENT=hermes
@@ -387,6 +463,10 @@ repeating an accepted transition — a second `verify` on an already-accepted ca
 changes nothing and is refused like any other illegal move.
 
 ## Server
+
+`docker compose up -d --build` runs this on a volume, with a token minted
+inside the container — that is the [Quickstart](#quickstart) route. On a host
+you already own, the same three steps by hand:
 
 ```sh
 # On the host that owns the database: mint a token, printed once.

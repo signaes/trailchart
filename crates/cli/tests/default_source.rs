@@ -25,11 +25,7 @@ fn temp_repo() -> PathBuf {
     ));
     std::fs::create_dir_all(root.join("trailchart/demo/cards")).unwrap();
     std::fs::create_dir_all(root.join("home")).unwrap();
-    let board = BoardFile {
-        slug: "demo".to_owned(),
-        title: "Demo".to_owned(),
-        description: None,
-    };
+    let board = BoardFile::new("demo", "Demo");
     std::fs::write(
         root.join("trailchart/demo/board.toml"),
         board.render().unwrap(),

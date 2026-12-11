@@ -242,14 +242,16 @@ A card can live in a repository as a file. The layout is fixed:
 ```text
 trailchart/
   demo/
-    board.toml            # slug = "demo", title
+    board.toml            # version = 1, slug = "demo", title
     cards/
       demo-0001.md
 ```
 
-`board.toml` carries `slug`, `title` and an optional `description`. The directory
-name and the slug must agree, and cards in it are named `<slug>-<number>`. A card
-file is `+++`-fenced TOML front matter, then markdown:
+`board.toml` carries `version`, `slug`, `title` and an optional `description`.
+`version` is the file format version, `1` today; a manifest without one, or with
+one this build does not understand, is refused with the version it does
+understand. The directory name and the slug must agree, and cards in it are named
+`<slug>-<number>`. A card file is `+++`-fenced TOML front matter, then markdown:
 
 ```text
 +++
