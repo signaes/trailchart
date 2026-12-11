@@ -98,6 +98,44 @@ fn seed(root: &Path, card: &CardDoc) {
     std::fs::write(card_path(root, ID), card.render().unwrap()).unwrap();
 }
 
+/// What a card file means, with the wall clock taken out.
+///
+/// Both sources stamp `claimed_at` and `verified_at` from the same clock, so two
+/// runs that straddle a second boundary write different bytes for the same
+/// board. The bytes are an implementation detail; what the test is about is the
+/// state each verb lands in, who owns the card, and which facts the file
+/// carries. Instants are therefore compared by presence, never by value.
+#[derive(Debug, PartialEq, Eq)]
+struct Meaning {
+    id: String,
+    title: String,
+    state: CardState,
+    owner: Option<String>,
+    attempts: u32,
+    blocked_on: Option<String>,
+    blocked_reason: Option<String>,
+    depends_on: Vec<String>,
+    claimed: bool,
+    verified: bool,
+    body: String,
+}
+
+fn meaning(doc: &CardDoc) -> Meaning {
+    Meaning {
+        id: doc.meta.id.clone(),
+        title: doc.meta.title.clone(),
+        state: doc.meta.state,
+        owner: doc.meta.owner.clone(),
+        attempts: doc.meta.attempts,
+        blocked_on: doc.meta.blocked_on.clone(),
+        blocked_reason: doc.meta.blocked_reason.clone(),
+        depends_on: doc.meta.depends_on.clone(),
+        claimed: doc.meta.claimed_at.is_some(),
+        verified: doc.meta.verified_at.is_some(),
+        body: doc.body.clone(),
+    }
+}
+
 /// The file as the domain card the machine needs — the same shape the file
 /// backend builds: no version, and a lease no file records.
 fn machine_card(card: &CardDoc, now: i64) -> Card {
@@ -242,10 +280,32 @@ fn the_state_verb_table_holds_on_the_default_source() {
                 cell.actor,
                 String::from_utf8_lossy(&default.stderr)
             );
+            let default_card = CardDoc::parse(&after_default)
+                .expect("the default run left a card file that parses");
+            let flagged_card = CardDoc::parse(&after_flagged)
+                .expect("the --source files run left a card file that parses");
+            // Same board, not the same bytes: the two runs are seconds apart, so
+            // `claimed_at` and `verified_at` may differ while the board does not.
             assert_eq!(
-                after_default,
-                after_flagged,
-                "{state} + {} as {}: the default source wrote a different file",
+                meaning(&default_card),
+                meaning(&flagged_card),
+                "{state} + {} as {}: the default source wrote a different card",
+                cell.command.name(),
+                cell.actor
+            );
+            // Creation time is the fixture's, not either run's clock: no verb may
+            // move it, and both sources must hand it back unchanged.
+            assert_eq!(
+                default_card.meta.created,
+                fixture.meta.created,
+                "{state} + {} as {}: the default source rewrote the creation time",
+                cell.command.name(),
+                cell.actor
+            );
+            assert_eq!(
+                flagged_card.meta.created,
+                fixture.meta.created,
+                "{state} + {} as {}: --source files rewrote the creation time",
                 cell.command.name(),
                 cell.actor
             );
@@ -266,9 +326,8 @@ fn the_state_verb_table_holds_on_the_default_source() {
             match (&machine, default.status.success()) {
                 (Ok(transition), true) => {
                     accepted += 1;
-                    let written = CardDoc::parse(&after_default).expect("the file still parses");
                     assert_eq!(
-                        written.meta.state, transition.card.state,
+                        default_card.meta.state, transition.card.state,
                         "{why}: the file does not hold what the machine applied"
                     );
                 }
