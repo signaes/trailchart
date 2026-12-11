@@ -177,6 +177,38 @@ fn check_catches_acceptance_of_work_that_is_not_done() {
 }
 
 #[test]
+fn check_catches_acceptance_that_predates_creation() {
+    // Verified at 10:00, created at 11:00: the two facts contradict each other,
+    // and a reviewer reading the diff cannot tell which one to trust.
+    let mut broken = doc();
+    broken.meta.state = CardState::Done;
+    broken.meta.verified_at = Some("2026-12-10T10:00:00Z".to_owned());
+    let problems = broken.check("demo");
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].contains("2026-12-10T10:00:00Z")
+            && problems[0].contains("2026-12-10T11:00:00Z"),
+        "the message must name both instants: {problems:?}"
+    );
+
+    // The same instant is the boundary, not a violation: a card accepted the
+    // second it was created is unusual but not contradictory.
+    let mut same = doc();
+    same.meta.state = CardState::Done;
+    same.meta.verified_at = Some("2026-12-10T11:00:00Z".to_owned());
+    assert_eq!(same.check("demo"), Vec::<String>::new());
+
+    // And an unparseable instant is reported once, as a bad instant, not twice.
+    let mut unreadable = doc();
+    unreadable.meta.verified_at = Some("yesterday".to_owned());
+    let problems = unreadable.check("demo");
+    assert!(
+        !problems.iter().any(|p| p.contains("predates")),
+        "an unreadable stamp is not an ordering problem: {problems:?}"
+    );
+}
+
+#[test]
 fn check_catches_a_bad_timestamp_and_a_bad_dependency() {
     let mut broken = doc();
     broken.meta.created = "yesterday".to_owned();

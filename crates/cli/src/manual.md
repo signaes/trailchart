@@ -28,7 +28,7 @@ along these edges:
 | `in_progress` | `release` | `idle` | the owner |
 | `idle`, `in_progress` | `block` | `blocked` | the owner, or anyone from `idle` |
 | `blocked` | `unblock` | `idle` | anyone |
-| `in_progress`, `blocked` | `done` | `done` | the owner |
+| `in_progress`, `blocked` | `done` | `done` | the owner; from `blocked` anyone may |
 | `done` | `reopen` | `idle` | anyone; `reopens` +1 |
 | `done` | `verify` | `done` | a human; sets `verified_at` |
 | `idle`, `in_progress` | `human-done` | `done` | a human; sets `verified_at` |
@@ -145,7 +145,7 @@ exit 0.
 | 3 | no such card | Stop; `tt list` shows what exists. |
 | 4 | the machine refused | Read the message; change the verb. |
 | 5 | transport or database | Retry with backoff, same `--event-id`. |
-| 6 | bad token | Stop; ask your operator for one. |
+| 6 | unknown or revoked token | Stop; ask your operator for one. |
 | 7 | the token forbids this | Stop; the identity or project is wrong. |
 
 - Exit 1 is your typo: unknown flag, unknown state name, bad `--since`, malformed
@@ -258,9 +258,11 @@ out and the nearest `trailchart/` at or above the working directory is used.
   numbered per project, and renaming one silently would make its path lie.
 - `new` creates the project too when the board does not know it. That is
   structural, so an agent token gets 403 there, exactly as on `project new`.
-- `import` leaves existing cards alone and never edits one. It creates the card
-  in the project the *client* is talking to (`--project`, or the token's project
-  on a server), not in the project whose directory the file sits in — name it.
+- `import` leaves existing cards alone and never edits one. Each card lands in
+  the project of the directory it sits in — `trailchart/demo/cards/demo-0007.md`
+  is a `demo` card — so a multi-project repository imports without `--project`.
+  `--project` only narrows the run to one of the projects the directory holds;
+  naming one it does not hold is exit 1 and names both.
 - `pull` writes state, owner, attempts, the block and `verified_at`, and never
   touches your title, body or `depends_on`. A second pull produces no diff.
 - `push` derives one event id per card and transition, so re-running it never
@@ -268,8 +270,10 @@ out and the nearest `trailchart/` at or above the working directory is used.
   must find the card claimed first.
 - `check` refuses an id that does not match its directory, an empty title, a
   blocked card without `blocked_on` and `blocked_reason`, `verified_at` on a card
-  that is not `done`, a malformed timestamp, a malformed `depends_on`, a
-  duplicate id, and a same-project dependency that no file provides.
+  that is not `done`, a `verified_at` earlier than `created` (acceptance cannot
+  predate the card, and the message names both instants), a malformed timestamp,
+  a malformed `depends_on`, a duplicate id, and a same-project dependency that no
+  file provides.
 - A card never moves project: its id is its path.
 - Nothing git cannot enforce ever enters git: no lease, no token, no event log.
 

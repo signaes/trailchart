@@ -152,6 +152,20 @@ impl CardDoc {
         if meta.verified_at.is_some() && meta.state != CardState::Done {
             problems.push("verified_at is set but the card is not done".to_owned());
         }
+        // Acceptance is a later fact than creation: a file where it is not is a
+        // merge artefact or a hand edit, and either way the two instants
+        // contradict each other. Unparseable instants are reported below, once,
+        // rather than twice.
+        if let Some(verified) = meta.verified_at.as_deref()
+            && let (Some(verified_at), Some(created_at)) =
+                (stamp::parse(verified), stamp::parse(&meta.created))
+            && verified_at < created_at
+        {
+            problems.push(format!(
+                "verified_at '{verified}' predates created '{}': acceptance cannot come before the card exists",
+                meta.created
+            ));
+        }
         for when in [
             Some(&meta.created),
             meta.claimed_at.as_ref(),

@@ -95,10 +95,28 @@ pub(crate) fn pick_project(explicit: Option<&str>, repo: &repo::Repo) -> Result<
 }
 
 /// Every project in the repository, or just the one the caller named.
+///
+/// The repository is the authority: a card's project is the directory it lives
+/// in, so `--project` can only narrow an import or a pull to one of the
+/// projects actually present. A slug that names nothing there is a typo, not a
+/// filter, and it is refused instead of silently importing nothing or — worse —
+/// importing into the project the client happens to be bound to.
 fn projects_to_touch(repo: &repo::Repo, explicit: Option<&str>) -> Result<Vec<String>, CliError> {
+    let present = repo.projects()?;
     match explicit {
-        Some(slug) => Ok(vec![slug.to_owned()]),
-        None => Ok(repo.projects()?),
+        Some(slug) if present.iter().any(|known| known == slug) => Ok(vec![slug.to_owned()]),
+        Some(slug) => {
+            let holds = if present.is_empty() {
+                "no projects".to_owned()
+            } else {
+                format!("'{}'", present.join("', '"))
+            };
+            Err(CliError::Invalid(format!(
+                "--project '{slug}' is not in {}: it holds {holds}",
+                repo.root().display()
+            )))
+        }
+        None => Ok(present),
     }
 }
 
@@ -401,7 +419,23 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                         kept += 1;
                         continue;
                     }
-                    backend.create(&doc.meta.id, &doc.meta.title, Some(doc.body.as_str()))?;
+                    // The project is the directory's, never the client's: a
+                    // multi-project repository imported with no `--project`
+                    // would otherwise land every card in one project.
+                    let prefix = format!("{slug}-");
+                    if !doc.meta.id.starts_with(&prefix) {
+                        return Err(CliError::Invalid(format!(
+                            "'{}' cannot be imported into project '{slug}': cards in {} start with '{prefix}'",
+                            doc.meta.id,
+                            project.dir.display()
+                        )));
+                    }
+                    backend.create_in(
+                        &slug,
+                        &doc.meta.id,
+                        &doc.meta.title,
+                        Some(doc.body.as_str()),
+                    )?;
                     created += 1;
                 }
             }

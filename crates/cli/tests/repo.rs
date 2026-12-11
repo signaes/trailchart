@@ -1,11 +1,12 @@
 //! The repository layout: discovery, writing, and the checks that keep a
 //! hand-edited board honest.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use trailchart_cli::repo::Repo;
-use trailchart_protocol::{CardDoc, CardMeta};
+use trailchart_protocol::{BoardFile, CardDoc, CardMeta};
 use trailchart_state::CardState;
 
 fn temp_repo() -> PathBuf {
@@ -214,5 +215,131 @@ fn pull_absorbs_state_and_owners_but_never_the_prose() {
     assert!(
         !trailchart_cli::repo::absorb(&mut doc, &view),
         "a second pull changes nothing, so it writes nothing"
+    );
+}
+
+#[test]
+fn a_repository_refuses_an_acceptance_older_than_the_card() {
+    let root = temp_repo();
+    let repo = Repo::find(&root).unwrap();
+    let project = repo.create("demo", None).unwrap();
+    let mut doc = card("demo-0001", CardState::Done, vec![]);
+    // The witness is verified before the card exists: a contradiction `check`
+    // has to catch, because nobody reads a timestamp pair in a diff.
+    doc.meta.verified_at = Some("2026-12-10T09:00:00Z".to_owned());
+    project.write_card(&doc).unwrap();
+
+    let problems = repo.load("demo").unwrap().check();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("predates"), "{problems:?}");
+    assert!(
+        problems[0].contains("2026-12-10T09:00:00Z")
+            && problems[0].contains("2026-12-10T11:00:00Z"),
+        "{problems:?}"
+    );
+}
+
+/// Run `tt` against a local database, with every `TT_*` variable that could
+/// redirect it removed.
+fn tt(root: &Path, db: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_tt"))
+        .current_dir(root)
+        .args(args)
+        .env("TT_DB", db)
+        .env_remove("TT_SERVER")
+        .env_remove("TT_TOKEN")
+        .env_remove("TT_PROJECT")
+        .env_remove("TT_SOURCE")
+        .env_remove("TT_AGENT")
+        .output()
+        .expect("tt must run")
+}
+
+/// A repository with one directory per slug, one card in each.
+fn two_project_repo(root: &Path) {
+    for slug in ["alpha", "beta"] {
+        let dir = root.join("trailchart").join(slug);
+        std::fs::create_dir_all(dir.join("cards")).unwrap();
+        let board = BoardFile {
+            slug: slug.to_owned(),
+            title: slug.to_owned(),
+            description: None,
+        };
+        std::fs::write(dir.join("board.toml"), board.render().unwrap()).unwrap();
+        std::fs::write(
+            dir.join("cards").join(format!("{slug}-0001.md")),
+            card(&format!("{slug}-0001"), CardState::Idle, vec![])
+                .render()
+                .unwrap(),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn import_files_each_card_in_the_project_of_its_directory() {
+    let root = temp_repo();
+    let db = root.join("board.db");
+    two_project_repo(&root);
+
+    // The board must know a project before a card can land in it; creating one
+    // is a separate, human act.
+    for slug in ["alpha", "beta"] {
+        let created = tt(&root, &db, &["project", "new", slug]);
+        assert!(
+            created.status.success(),
+            "project new {slug}: {}",
+            String::from_utf8_lossy(&created.stderr)
+        );
+    }
+
+    let imported = tt(&root, &db, &["import", "--dir", "."]);
+    assert!(
+        imported.status.success(),
+        "import: {}",
+        String::from_utf8_lossy(&imported.stderr)
+    );
+
+    // No `--project` anywhere: each card must land in the project whose
+    // directory holds it, not in `default` and not in the other one.
+    for slug in ["alpha", "beta"] {
+        let shown = tt(&root, &db, &["show", &format!("{slug}-0001"), "--json"]);
+        let body = String::from_utf8_lossy(&shown.stdout);
+        assert!(
+            body.contains(&format!("\"project\": \"{slug}\"")),
+            "{slug}-0001 landed in the wrong project: {body}"
+        );
+    }
+    let default = tt(&root, &db, &["--project", "default", "list", "--json"]);
+    let body = String::from_utf8_lossy(&default.stdout);
+    assert!(
+        !body.contains("alpha-0001") && !body.contains("beta-0001"),
+        "the default project swallowed the import: {body}"
+    );
+}
+
+#[test]
+fn import_refuses_a_project_the_repository_does_not_hold() {
+    let root = temp_repo();
+    let db = root.join("board.db");
+    two_project_repo(&root);
+
+    let refused = tt(&root, &db, &["--project", "ghost", "import", "--dir", "."]);
+    assert_eq!(
+        refused.status.code(),
+        Some(1),
+        "a --project the repository lacks is usage, not a filter: {:?}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        stderr.contains("ghost") && stderr.contains("alpha") && stderr.contains("beta"),
+        "the message must name the slug asked for and the ones present: {stderr}"
+    );
+    let listed = tt(&root, &db, &["list", "--json"]);
+    let body = String::from_utf8_lossy(&listed.stdout);
+    assert!(
+        !body.contains("alpha-0001") && !body.contains("beta-0001"),
+        "a refused import still created cards: {body}"
     );
 }

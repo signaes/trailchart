@@ -74,6 +74,20 @@ impl Backend for Files {
         write::create(self, id, title, body)
     }
 
+    fn create_in(
+        &mut self,
+        _project: &str,
+        _id: &str,
+        _title: &str,
+        _body: Option<&str>,
+    ) -> Result<CardView, CliError> {
+        // Unreachable: `import` refuses a file board before it gets here. Saying
+        // so beats a panic if a caller ever forgets the guard.
+        Err(CliError::Rejected(
+            "a file board has no second side to import into: the files are the board".to_owned(),
+        ))
+    }
+
     fn create_numbered(
         &mut self,
         dir: Option<&Path>,

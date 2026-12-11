@@ -84,11 +84,17 @@ user error.
 
 ## Acting on a card
 
-| Actor | May |
-|---|---|
-| agent | `claim`, `release`, `block`, `unblock`, `done`, `reopen` — only on cards it holds |
-| human | everything except `claim`; also `verify` and `force-release` |
-| clock | `settle` only |
+| Actor | May | Refused unless it holds the card |
+|---|---|---|
+| agent | `claim`, `renew`, `release`, `block`, `unblock`, `done`, `reopen` | `renew`, `release`, `block`, `done` — each only while the card is `in_progress` |
+| human | everything except `claim`; also `verify` and `force-release` | — |
+| clock | `settle` only | — |
+
+The right-hand column is the whole of the ownership check, and it is narrower
+than "only on cards it holds" on purpose. Three verbs are deliberately open:
+`reopen` acts on a `done` card, which has no owner left to compare against;
+`unblock` acts on a `blocked` card to return it to the pool; and `block` from
+`idle` parks a card nobody has claimed yet, so there is no holder to ask.
 
 Humans do not hold cards. If you want the work done by yourself, give it to an
 agent identity — the board coordinates work, and the human is the referee.
@@ -173,7 +179,9 @@ The remote backend prints the message twice.
 `state` in the file is the repository's intent (`idle` means ready); `owner`,
 `attempts` and `verified_at` are written by `tt pull` and never by hand. `check`
 refuses a file whose id does not match its project directory, whose blocked state
-has no reason, or whose acceptance predates completion.
+has no reason, or whose acceptance (`verified_at`) is earlier than its `created`:
+an acceptance that predates the card is a merge artefact or a hand edit, and it
+names both instants when it says so.
 
 A repository holds as many projects as it needs, one directory each:
 
@@ -196,6 +204,13 @@ tt check --dir .                              # every manifest and card, exit 4 
 tt import --dir .                             # create cards that exist only in files
 tt pull --dir .                               # copy state, owner, attempts, acceptance into files
 ```
+
+The directory decides the project, not the client: `import` files each card into
+the project of the directory it sits in (`trailchart/demo/cards/demo-0007.md`
+lands in `demo`), so a repository with several projects needs no `--project` at
+all. `--project` only narrows `import` and `pull` to one of the projects the
+directory actually holds; naming one it does not hold is a usage error (exit 1)
+that lists both what was asked for and what is there.
 
 `new` starts the project too, which is a human act: an agent token gets the same
 403 `tt project new` would give it.
@@ -265,7 +280,9 @@ export TT_TOKEN=tt_...                       # from `tt token add hermes`
 tt take                       # reclaim stale leases, claim the longest-idle card
 tt claim demo-rounding            # or claim a specific card
 tt renew demo-rounding --lease 7200  # push the lease out; state and attempts hold
-tt block demo-rounding --on human --reason "which rounding rule?" --depends-on nothing
+tt block demo-rounding --on human --reason "which rounding rule?"   # the decision you need
+# or wait for another card; --depends-on is legal only with --on dependency:
+tt block demo-rounding --on dependency --depends-on demo-0031 --reason "waits for the rounding fix"
 tt done demo-rounding --reason "tests green"
 tt human-done demo-rounding --reason "fixed by hand, no agent involved"   # human token
 tt status                     # what needs attention, in order
@@ -295,9 +312,11 @@ column is how long the card stayed in the state it left, and the story opens wit
 `created` because a history that begins at the first `claim` begins mid-sentence.
 
 The creation record carries `version` 0 — a card's first version is 1, so it never
-collides with a transition — and names the token that asked for the card. A board
-upgraded from an older schema gets one `created` row per card with `system` as the
-author, which is the honest answer: the board wrote it on behalf of nobody.
+collides with a transition — and names the token that asked for the card when one
+did: over HTTP it is `create_as` and the token's identity, on a local board it is
+`system`, because no token is involved. A board upgraded from an older schema
+gets one `created` row per card with `system` as the author, which is the honest
+answer: the board wrote it on behalf of nobody.
 
 `tt events` takes `--card`, `--actor` and `--since` (`30m`, `12h`, `7d`,
 `2026-12-01`, or a full ISO instant), and `--limit 0` returns every record. Every
@@ -313,8 +332,11 @@ timeout replays the stored result instead of applying the command twice.
 
 Rules the CLI enforces, so an agent cannot get them wrong:
 
-- An agent may only act on cards it holds; `done` does **not** mean accepted —
-  a human has to `verify`, and `verified_at` is the field that proves it.
+- An agent acts within the ownership check of the table above: `renew`, `release`,
+  `block` and `done` are refused while another agent holds the card, and
+  `reopen`, `unblock` and `block` from `idle` are open by design. `done` does
+  **not** mean accepted — a human has to `verify`, and `verified_at` is the field
+  that proves it.
 - `block --on human` is how an agent asks for a decision. It is the only state
   that survives lease expiry, which is why the board puts it first.
 - `--reason` is mandatory when blocking, reopening and force-releasing. Evidence
@@ -339,13 +361,19 @@ as an attempt and never implies the work is nearly done.
 | Code | Meaning | What an agent should do |
 |---|---|---|
 | 0 | ok | continue |
-| 1 | usage or invalid input | fix the command line |
+| 1 | usage or invalid input, including server mode with no token at all | fix the command line |
 | 2 | version conflict | re-read (`tt show`) and retry |
 | 3 | no such card | stop; the card does not exist |
-| 4 | rejected by the state machine | the transition is illegal from here |
+| 4 | rejected by the state machine, or a file `check`/`push` found problems in | the transition is illegal from here |
 | 5 | database or network trouble | retry with backoff |
-| 6 | missing, unknown or revoked token | stop; ask for a token |
+| 6 | unknown or revoked token | stop; ask for a token |
 | 7 | token scope does not allow this | stop; human-only action |
+
+Two numbers do the work a third would blur: a token that is *missing* is a
+command-line mistake, so it is exit 1 and no request leaves the machine, while
+exit 6 means the server saw a token it will not accept. And exit 4 covers
+repeating an accepted transition — a second `verify` on an already-accepted card
+changes nothing and is refused like any other illegal move.
 
 ## Server
 

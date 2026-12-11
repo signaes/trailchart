@@ -36,8 +36,21 @@ pub trait Backend {
     /// The project this backend works in, when the caller narrowed the board.
     fn project(&self) -> Option<&str>;
 
-    /// Create a card in `idle`.
+    /// Create a card in `idle` in the project the backend is bound to.
     fn create(&mut self, id: &str, title: &str, body: Option<&str>) -> Result<CardView, CliError>;
+
+    /// Create a card in one named project, whatever the backend is bound to.
+    ///
+    /// `import` needs it: the project of a card comes from the directory the
+    /// file lives in, not from `--project` on the command line. A backend that
+    /// cannot name a project on create has no business being here.
+    fn create_in(
+        &mut self,
+        project: &str,
+        id: &str,
+        title: &str,
+        body: Option<&str>,
+    ) -> Result<CardView, CliError>;
 
     /// Every project, with card counts.
     fn projects(&mut self) -> Result<Vec<Project>, CliError>;

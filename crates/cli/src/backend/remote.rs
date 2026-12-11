@@ -153,6 +153,26 @@ impl Backend for Remote {
         Self::read(self.send("POST", "/api/v1/cards", Some(body))?)
     }
 
+    fn create_in(
+        &mut self,
+        project: &str,
+        id: &str,
+        title: &str,
+        body: Option<&str>,
+    ) -> Result<CardView, CliError> {
+        // The server still checks the token: a bound agent naming another
+        // project is refused with 403, not redirected.
+        let card = CreateCard {
+            id: id.to_owned(),
+            title: Some(title.to_owned()),
+            body: body.map(str::to_owned),
+            project: Some(project.to_owned()),
+        };
+        let body = serde_json::to_value(card)
+            .map_err(|e| CliError::Transport(format!("could not encode the card: {e}")))?;
+        Self::read(self.send("POST", "/api/v1/cards", Some(body))?)
+    }
+
     fn get(&mut self, id: &str) -> Result<Option<CardView>, CliError> {
         match self.send("GET", &format!("/api/v1/cards/{id}"), None) {
             Ok(value) => Ok(Some(Self::read(value)?)),

@@ -52,6 +52,16 @@ impl Backend for Local {
         Ok(self.store.create(project, id, title, body, self.now)?)
     }
 
+    fn create_in(
+        &mut self,
+        project: &str,
+        id: &str,
+        title: &str,
+        body: Option<&str>,
+    ) -> Result<CardView, CliError> {
+        Ok(self.store.create(project, id, title, body, self.now)?)
+    }
+
     fn projects(&mut self) -> Result<Vec<Project>, CliError> {
         Ok(self.store.projects()?)
     }
