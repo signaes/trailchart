@@ -71,10 +71,15 @@ never closed is a lie the log will repeat.
 ```sh
 tt --project trailchart new --title "<what changes>" --body "<why, and how you will know it worked>"
 tt --project trailchart claim <id> --as <agent>
-# ... work, renewing as you go ...
+# ... work: the card file is the board, so there is nothing to sync afterwards ...
 tt --project trailchart done <id> --reason "<what you did, and the test that proves it>"
-tt --project trailchart pull --dir .     # write the board's state back into the file
 ```
+
+This repository uses the default file mode, so there is no lease to renew: `tt renew`
+and `settle` have nothing to act on, and a claim abandoned by an agent that died is
+cleared explicitly with `tt take --reclaim <age> [--reason "<why>"]`. `tt pull` and
+`tt push` are no-ops here — the files already are the board — and `export`/`import`
+refuse, pointing at `new` and `check`.
 
 ## Language rules
 
