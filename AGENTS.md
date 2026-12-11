@@ -110,7 +110,7 @@ tt take                         # claim the longest-idle card
 tt claim <id> --lease 14400     # or a specific one, for as long as you promise
 tt renew <id> --lease 14400     # heartbeat: push the lease out as you work
 tt block <id> --on human --reason "<the decision you need>"
-tt block <id> --on dependency --depends-on <id>
+tt block <id> --on dependency --depends-on <id> --reason "<what it waits for>"
 tt done <id> --reason "<what you did, and the test that proves it>"
 tt human-done <id> --reason "<what was done>"   # humans only, see below
 tt show <id>                    # read before you write: this is your version
