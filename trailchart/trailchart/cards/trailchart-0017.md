@@ -1,9 +1,8 @@
 +++
 id = "trailchart-0017"
 title = "Let an unbound agent token create a project"
-state = "in_progress"
+state = "done"
 owner = "hermes"
-claimed_at = "2026-12-11T13:41:12Z"
 attempts = 1
 created = "2026-12-11T13:38:43Z"
 +++
