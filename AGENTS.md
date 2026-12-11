@@ -25,22 +25,42 @@ contract for any agent working in this repo.
    and the `tt` CLI; runtime-specific behaviour (model routing, auto-claiming,
    prompt templates, alerting) belongs in an adapter or plugin that lives
    elsewhere. A card carries an agent's *name*, never its harness.
+7. **Personal data never enters the tree, and never enters the history.**
+   Hostnames, IP addresses, SSH aliases and the names of private projects do not
+   belong in a public repository, in an example, in a fixture, or in a commit
+   message — and a rewrite of the contents alone is not enough, because
+   `--replace-text` does not touch commit messages or file paths. Two guards run
+   in the gate: `scripts/check-leaks.sh` (generic: IPv4 literals, absolute
+   `/Users` and `/home` paths, token-shaped strings) and, when configured, a
+   **private denylist** read from `$TT_LEAK_DENYLIST` or
+   `~/.config/leakguard/denylist.txt` — the list itself is personal data, so it
+   never lives in the repository. Before anything is published, run
+   `just leaks-history`: it scans every commit, which is the only mode that can
+   see what is already committed.
 
 ## Layout
 
-| Crate | Owns | May depend on |
-|---|---|---|
-| `trailchart-state` | the card, the commands, the transitions | nothing in this repo |
-| `trailchart-protocol` | the wire: requests, read models, the error body | `state` |
-| `trailchart-store` | SQLite: cards, events, tokens | `state`, `protocol` |
-| `trailchart-cli` | `tt` | `state`, `protocol`, `store` |
-| `trailchart-server` | `trailchartd` | `state`, `protocol`, `store` |
+One crate, `trailchart`, with one module per layer.
 
-`scripts/check-boundary.sh` enforces this and runs inside the gate, so a
-dependency crossing a line fails the build instead of being noticed in review.
-`cli` and `server` are siblings: never let one import the other. That seam is
-what keeps the server movable to its own repository, and it is why the wire is
-defined once, in `protocol`, with a golden-JSON test per request.
+| Module | Owns | May depend on |
+|---|---|---|
+| `state` | the card, the commands, the transitions | nothing in this crate |
+| `protocol` | the wire: requests, read models, the error body | `state` |
+| `store` | SQLite: cards, events, tokens | `state`, `protocol` |
+| `cli` | `tt` | `state`, `protocol`, `store` |
+| `server` | `trailchartd` | `state`, `protocol`, `store` |
+
+`scripts/check-boundary.sh` greps each module's `use crate::…` lines and runs
+inside the gate, so a path crossing a line fails the build instead of being
+noticed in review. It stopped asking `cargo tree` when the five crates became one,
+because cargo can no longer answer the question. `cli` and `server` are siblings:
+never let one import the other. That seam is what keeps the server movable to its
+own repository, and it is why the wire is defined once, in `protocol`, with a
+golden-JSON test per request.
+
+A layer becomes a crate of its own only when something outside this repository
+needs it, which is not true today: the library surface exists for the two
+binaries, not for downstream users.
 
 ## Projects
 
