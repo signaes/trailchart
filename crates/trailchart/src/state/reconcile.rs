@@ -7,9 +7,9 @@
 //! something the board cannot do from here is reported rather than forced through
 //! two transitions that nobody asked for.
 
-use crate::card::{BlockedOn, Card, CardState};
-use crate::id::{AgentId, CardId};
-use crate::machine::{Actor, Command};
+use crate::state::card::{BlockedOn, Card, CardState};
+use crate::state::id::{AgentId, CardId};
+use crate::state::machine::{Actor, Command};
 
 /// What a card file wants.
 #[derive(Debug, Clone)]

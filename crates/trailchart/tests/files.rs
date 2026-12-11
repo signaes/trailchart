@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use trailchart_protocol::{BoardFile, CardDoc, CardMeta};
-use trailchart_state::CardState;
+use trailchart::protocol::{BoardFile, CardDoc, CardMeta};
+use trailchart::state::CardState;
 
 fn temp_repo() -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);

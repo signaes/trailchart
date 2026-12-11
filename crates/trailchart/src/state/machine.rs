@@ -4,8 +4,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::card::{BlockedOn, Card, CardState, Invariant, LeaseSecs, Timestamp};
-use crate::id::{AgentId, CardId};
+use crate::state::card::{BlockedOn, Card, CardState, Invariant, LeaseSecs, Timestamp};
+use crate::state::id::{AgentId, CardId};
 
 /// Who is acting on a card.
 #[derive(Debug, Clone, PartialEq, Eq)]

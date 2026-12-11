@@ -17,13 +17,13 @@ mod write;
 
 use std::path::Path;
 
-use trailchart_state::{Actor, CardEvent, CardState, Command};
-use trailchart_store::{Board, CardView, Outcome, Project, Scope, TokenRow};
+use crate::state::{Actor, CardEvent, CardState, Command};
+use crate::store::{Board, CardView, Outcome, Project, Scope, TokenRow};
 
-use crate::backend::{Backend, Reclaimed, TokenTarget};
-use crate::error::CliError;
-use crate::repo::{self, Repo};
-use crate::util;
+use crate::cli::backend::{Backend, Reclaimed, TokenTarget};
+use crate::cli::error::CliError;
+use crate::cli::repo::{self, Repo};
+use crate::cli::util;
 
 /// A backend that reads and writes the repository's card files.
 pub struct Files {
@@ -44,7 +44,7 @@ impl Files {
 
     /// The project the caller narrowed to, when there is exactly one.
     fn slug(&self) -> Result<String, CliError> {
-        crate::pick_project(self.project.as_deref(), &self.repo)
+        crate::cli::pick_project(self.project.as_deref(), &self.repo)
     }
 
     /// Whether a card id belongs to the project this session was narrowed to.
@@ -157,7 +157,7 @@ impl Backend for Files {
                 .iter()
                 .filter(|doc| doc.meta.state == CardState::InProgress)
                 .filter_map(|doc| {
-                    let at = trailchart_protocol::parse_stamp(doc.meta.claimed_at.as_deref()?)?;
+                    let at = crate::protocol::parse_stamp(doc.meta.claimed_at.as_deref()?)?;
                     (at < before).then(|| (doc.meta.id.clone(), at))
                 })
                 .collect();

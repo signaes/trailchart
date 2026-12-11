@@ -1,17 +1,17 @@
 //! The file backend against the machine: every state, every verb, both actors.
 //!
-//! The table is the point. File mode delegates legality to `trailchart_state`,
+//! The table is the point. File mode delegates legality to `crate::state`,
 //! so a cell where the file backend accepts an edge the machine refuses is a
 //! bug in the translation, not a policy choice — and it fails here.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::{Files, card};
-use crate::backend::Backend;
-use crate::error::CliError;
-use crate::repo;
-use trailchart_protocol::{CardDoc, CardMeta, format_stamp};
-use trailchart_state::{Actor, AgentId, BlockedOn, CardId, CardState, Command};
+use crate::cli::backend::Backend;
+use crate::cli::error::CliError;
+use crate::cli::repo;
+use crate::protocol::{CardDoc, CardMeta, format_stamp};
+use crate::state::{Actor, AgentId, BlockedOn, CardId, CardState, Command};
 
 const NOW: i64 = 1_700_000_000;
 const ID: &str = "demo-0001";
@@ -113,7 +113,7 @@ fn every_file_transition_matches_the_machine() {
                 let doc = fixture(state);
                 write(&files, &doc);
                 let machine_card = card::to_card(&doc, NOW).unwrap();
-                let machine = trailchart_state::apply(&machine_card, &actor, &command, NOW);
+                let machine = crate::state::apply(&machine_card, &actor, &command, NOW);
                 let got = files.apply(&actor, ID, &command, "test");
 
                 match (&got, &machine) {

@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use trailchart_state::TransitionError;
+use crate::state::TransitionError;
 
 /// Everything that can go wrong between the CLI and the database.
 #[derive(Debug)]

@@ -18,10 +18,10 @@
 
 use std::fmt;
 
+use crate::state::{CardId, CardState};
 use serde::{Deserialize, Serialize};
-use trailchart_state::{CardId, CardState};
 
-use crate::stamp;
+use crate::protocol::stamp;
 
 /// The opening fence; a card file starts with it, on its own line.
 const OPEN: &str = "+++\n";

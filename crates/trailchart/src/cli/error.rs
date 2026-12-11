@@ -2,8 +2,8 @@
 
 use std::fmt;
 
-use trailchart_state::TransitionError;
-use trailchart_store::StoreError;
+use crate::state::TransitionError;
+use crate::store::StoreError;
 
 /// Everything the CLI can fail with, each mapped to a stable exit code.
 #[derive(Debug)]
@@ -47,9 +47,9 @@ impl CliError {
     }
 }
 
-impl From<crate::repo::RepoError> for CliError {
-    fn from(err: crate::repo::RepoError) -> Self {
-        use crate::repo::RepoError;
+impl From<crate::cli::repo::RepoError> for CliError {
+    fn from(err: crate::cli::repo::RepoError) -> Self {
+        use crate::cli::repo::RepoError;
         // Keep the sentence the repo layer wrote: a variant's payload is only
         // part of it, and a bare path is not an error message.
         let message = err.to_string();

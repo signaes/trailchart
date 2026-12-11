@@ -4,7 +4,7 @@
 //! network. The manual is compiled in, so it cannot describe a different build
 //! than the one printing it, and reading it opens no database.
 
-use crate::error::CliError;
+use crate::cli::error::CliError;
 
 /// The manual. Compiled in, not read at run time.
 const MANUAL: &str = include_str!("manual.md");
@@ -93,12 +93,12 @@ mod tests {
     #[test]
     fn every_subcommand_is_in_the_manual() {
         use clap::CommandFactory;
-        let command = crate::args::Cli::command();
+        let command = crate::cli::args::Cli::command();
         for sub in command.get_subcommands() {
             let name = sub.get_name();
             assert!(
                 MANUAL.contains(&format!("tt {name}")) || MANUAL.contains(name),
-                "'{name}' has no line in crates/cli/src/manual.md"
+                "'{name}' has no line in crates/trailchart/src/cli/manual.md"
             );
         }
     }

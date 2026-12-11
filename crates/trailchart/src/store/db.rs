@@ -6,16 +6,16 @@
 
 use std::path::Path;
 
-use rusqlite::{Connection, OptionalExtension, Row, params};
-use trailchart_state::{
+use crate::state::{
     Actor, BlockedOn, Card, CardEvent, CardId, CardState, Command, EventKind,
     apply as apply_command, settle as settle_card,
 };
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use crate::error::{StoreError, classify};
-use crate::migrations;
-use crate::tokens::{self, Scope, TokenIdentity, TokenRow};
-use trailchart_protocol::{Board, CardView, Outcome, Project};
+use crate::protocol::{Board, CardView, Outcome, Project};
+use crate::store::error::{StoreError, classify};
+use crate::store::migrations;
+use crate::store::tokens::{self, Scope, TokenIdentity, TokenRow};
 
 /// Where cards land when the caller does not name a project.
 pub const DEFAULT_PROJECT: &str = "default";
@@ -541,7 +541,7 @@ impl RawCard {
             state: parse_state(&self.state)?,
             owner: match &self.owner {
                 Some(owner) => Some(
-                    trailchart_state::AgentId::parse(owner.clone())
+                    crate::state::AgentId::parse(owner.clone())
                         .map_err(|e| StoreError::Corrupt(e.to_string()))?,
                 ),
                 None => None,

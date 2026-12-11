@@ -1,6 +1,6 @@
 //! Pure domain model for trailchart cards.
 //!
-//! This crate holds no I/O, no clock and no database handle. Every function
+//! This module holds no I/O, no clock and no database handle. Every function
 //! takes `now` as an argument, which is what makes the whole state machine
 //! deterministic and testable in a table.
 //!

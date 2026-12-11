@@ -18,7 +18,7 @@ Local, as files: no database, no server, no token. `tt` reads and writes
 reviewed and versioned next to the code.
 
 ```sh
-cargo install --path crates/cli                        # once: `tt` and `trailchart` on PATH
+cargo install --path crates/trailchart                   # once: `tt` and `trailchart` on PATH
 tt project new demo --title "Demo"                     # trailchart/demo/board.toml (version = 1) and cards/
 tt new --title "Fold the 404 message"                  # card demo-0001, numbered for you
 ```
@@ -297,29 +297,31 @@ nothing, and `tt force-release <id> --reason <why>` clears one by name. `renew`,
 and `import` refuse because there is no second side, while `pull` and `push` are
 no-ops that say so.
 
-## Crates
+## Layers
 
-| Crate | Owns | May depend on |
+One crate, `trailchart`, with one module per layer.
+
+| Module | Owns | May depend on |
 |---|---|---|
-| `trailchart-state` | the card, the commands, the transitions | nothing in this repo |
-| `trailchart-protocol` | the wire: requests, read models, the error body | `state` |
-| `trailchart-store` | SQLite: cards, events, tokens | `state`, `protocol` |
-| `trailchart-cli` | `tt`, the agent's interface | `state`, `protocol`, `store` |
-| `trailchart-server` | `trailchartd`, the HTTP API | `state`, `protocol`, `store` |
+| `state` | the card, the commands, the transitions | nothing in this crate |
+| `protocol` | the wire: requests, read models, the error body | `state` |
+| `store` | SQLite: cards, events, tokens | `state`, `protocol` |
+| `cli` | `tt`, the agent's interface | `state`, `protocol`, `store` |
+| `server` | `trailchartd`, the HTTP API | `state`, `protocol`, `store` |
 
 ```mermaid
 flowchart TD
-    cli["trailchart-cli<br/><code>tt</code>"]
-    server["trailchart-server<br/><code>trailchartd</code>"]
-    store["trailchart-store<br/>SQLite &middot; cards &middot; events &middot; tokens"]
-    protocol["trailchart-protocol<br/>one wire, one card format"]
-    state["trailchart-state<br/>four states, transitions, invariants"]
+    cli["cli<br/><code>tt</code>"]
+    server["server<br/><code>trailchartd</code>"]
+    store["store<br/>SQLite &middot; cards &middot; events &middot; tokens"]
+    protocol["protocol<br/>one wire, one card format"]
+    state["state<br/>four states, transitions, invariants"]
 
     cli --> protocol
     server --> protocol
     store --> protocol
     protocol --> state
-    cli -. "HTTP, not a crate import" .-> server
+    cli -. "HTTP, not a module import" .-> server
 ```
 
 `scripts/check-boundary.sh` enforces that table and runs in `just check` and in

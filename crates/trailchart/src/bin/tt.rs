@@ -1,3 +1,3 @@
 fn main() -> std::process::ExitCode {
-    trailchart_cli::run()
+    trailchart::cli::run()
 }

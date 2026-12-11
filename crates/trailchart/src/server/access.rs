@@ -4,9 +4,9 @@
 //! — but it has to hold on every write and on the cheap reads, and a refusal has
 //! to name both projects so the caller can see what it hit.
 
-use trailchart_store::{CardView, TokenIdentity};
+use crate::store::{CardView, TokenIdentity};
 
-use crate::error::ApiError;
+use crate::server::error::ApiError;
 
 /// Refuse a card that lives in another project than the token's.
 pub fn check_card(identity: &TokenIdentity, card: &CardView) -> Result<(), ApiError> {
@@ -58,8 +58,8 @@ pub fn write_project(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use trailchart_state::{Actor, AgentId};
-    use trailchart_store::Scope;
+    use crate::state::{Actor, AgentId};
+    use crate::store::Scope;
 
     fn identity(project: Option<&str>) -> TokenIdentity {
         TokenIdentity {

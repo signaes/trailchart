@@ -7,7 +7,7 @@
 use std::process::Command;
 
 use super::Files;
-use crate::error::CliError;
+use crate::cli::error::CliError;
 
 /// One formatted line per commit that touched this card, newest first.
 pub(super) fn log(files: &Files, id: &str) -> Result<Vec<String>, CliError> {

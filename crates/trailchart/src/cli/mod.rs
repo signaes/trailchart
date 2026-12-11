@@ -19,14 +19,14 @@ use clap::Parser;
 use serde::Serialize;
 use serde_json::json;
 
+use crate::protocol::CardView;
+use crate::state::{
+    Actor, BlockedOn, CardEvent, CardId, CardState, Command, Decision, EventKind, Intent, reconcile,
+};
+use crate::store::{Scope, Store};
 use args::{BlockReason, Cli, Cmd, ProjectCmd, ScopeChoice, Source, TokenCmd};
 use backend::{Backend, Files, Local, Remote, TokenTarget};
 use error::CliError;
-use trailchart_protocol::CardView;
-use trailchart_state::{
-    Actor, BlockedOn, CardEvent, CardId, CardState, Command, Decision, EventKind, Intent, reconcile,
-};
-use trailchart_store::{Scope, Store};
 
 /// Turn a card as the board knows it into a card file.
 ///
@@ -34,8 +34,8 @@ use trailchart_store::{Scope, Store};
 /// visible in the path and the project is visible in the id. A card that does
 /// not follow the rule cannot be filed without inventing an identity, so it is
 /// refused with the fix rather than renamed behind the user's back.
-fn card_doc(view: &CardView, slug: &str) -> Result<trailchart_protocol::CardDoc, CliError> {
-    use trailchart_state::CardState;
+fn card_doc(view: &CardView, slug: &str) -> Result<crate::protocol::CardDoc, CliError> {
+    use crate::state::CardState;
     let prefix = format!("{slug}-");
     let numbered = view
         .id
@@ -53,8 +53,8 @@ fn card_doc(view: &CardView, slug: &str) -> Result<trailchart_protocol::CardDoc,
             view.id, view.state
         ))
     })?;
-    Ok(trailchart_protocol::CardDoc {
-        meta: trailchart_protocol::CardMeta {
+    Ok(crate::protocol::CardDoc {
+        meta: crate::protocol::CardMeta {
             id: view.id.clone(),
             title: view.title.clone(),
             state,
@@ -66,8 +66,8 @@ fn card_doc(view: &CardView, slug: &str) -> Result<trailchart_protocol::CardDoc,
             blocked_on: view.blocked_on.clone(),
             blocked_reason: view.blocked_reason.clone(),
             depends_on: view.depends_on.iter().cloned().collect(),
-            verified_at: view.verified_at.map(trailchart_protocol::format_stamp),
-            created: trailchart_protocol::format_stamp(view.created_at),
+            verified_at: view.verified_at.map(crate::protocol::format_stamp),
+            created: crate::protocol::format_stamp(view.created_at),
         },
         body: view.body.clone().unwrap_or_default(),
     })
@@ -131,7 +131,7 @@ fn events_json(events: &[CardEvent]) -> Vec<serde_json::Value> {
             if let Some(object) = value.as_object_mut() {
                 object.insert(
                     "at_iso".to_owned(),
-                    serde_json::Value::String(trailchart_protocol::format_stamp(event.at)),
+                    serde_json::Value::String(crate::protocol::format_stamp(event.at)),
                 );
             }
             value
@@ -164,8 +164,8 @@ fn with_created(view: &CardView, mut events: Vec<CardEvent>) -> Vec<CardEvent> {
 }
 
 /// The three facts reconciliation needs, read off a wire view.
-fn snapshot(view: &CardView) -> Result<trailchart_state::Snapshot, CliError> {
-    use trailchart_state::{AgentId, CardState};
+fn snapshot(view: &CardView) -> Result<crate::state::Snapshot, CliError> {
+    use crate::state::{AgentId, CardState};
     let state = CardState::parse(&view.state).ok_or_else(|| {
         CliError::Rejected(format!(
             "card '{}' has unknown state '{}'",
@@ -178,7 +178,7 @@ fn snapshot(view: &CardView) -> Result<trailchart_state::Snapshot, CliError> {
         .map(|name| AgentId::parse(name.clone()))
         .transpose()
         .map_err(|e| CliError::Rejected(format!("card '{}': {e}", view.id)))?;
-    Ok(trailchart_state::Snapshot {
+    Ok(crate::state::Snapshot {
         state,
         owner,
         version: view.version,
@@ -781,7 +781,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                     println!(
                         "{}",
                         json!({
-                            "before": trailchart_protocol::format_stamp(before),
+                            "before": crate::protocol::format_stamp(before),
                             "reason": why,
                             "reclaimed": cleared,
                         })

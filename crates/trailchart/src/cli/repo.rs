@@ -11,8 +11,8 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use trailchart_protocol::{BoardFile, CardDoc, CardView, format_stamp};
-use trailchart_state::CardState;
+use crate::protocol::{BoardFile, CardDoc, CardView, format_stamp};
+use crate::state::CardState;
 
 /// The directory holding this repository's projects.
 #[derive(Clone)]

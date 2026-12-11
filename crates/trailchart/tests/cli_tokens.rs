@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 
 use serde_json::Value;
-use trailchart_store::{handle, hash_token};
+use trailchart::store::{handle, hash_token};
 
 fn tt() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_tt"));

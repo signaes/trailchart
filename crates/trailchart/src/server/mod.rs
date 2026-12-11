@@ -7,11 +7,11 @@ mod handlers;
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use crate::store::Store;
 use axum::{
     Router,
     routing::{delete, get, post},
 };
-use trailchart_store::Store;
 
 pub use error::ApiError;
 pub use handlers::authenticate;

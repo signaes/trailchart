@@ -1,8 +1,8 @@
 //! The card file format: golden bytes, round trips, and the guards that make a
 //! hand-edited card safe to trust.
 
-use trailchart_protocol::{CardDoc, CardMeta, DocError, format_stamp, parse_stamp};
-use trailchart_state::CardState;
+use trailchart::protocol::{CardDoc, CardMeta, DocError, format_stamp, parse_stamp};
+use trailchart::state::CardState;
 
 const CARD: &str = "\
 +++

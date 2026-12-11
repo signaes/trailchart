@@ -2,20 +2,20 @@
 
 use std::collections::HashMap;
 
+use crate::state::CardEvent;
+use crate::store::{
+    Board, CardView, DEFAULT_PROJECT, Outcome, Project, Scope, TokenIdentity, TokenRow,
+};
 use axum::{
     Json,
     extract::{Path, Query, State},
     http::{HeaderMap, header::AUTHORIZATION},
 };
-use trailchart_state::CardEvent;
-use trailchart_store::{
-    Board, CardView, DEFAULT_PROJECT, Outcome, Project, Scope, TokenIdentity, TokenRow,
-};
 
-use crate::access;
-use crate::error::ApiError;
-use crate::{AppState, now};
-use trailchart_protocol::{CommandRequest, CreateCard};
+use crate::protocol::{CommandRequest, CreateCard};
+use crate::server::access;
+use crate::server::error::ApiError;
+use crate::server::{AppState, now};
 
 /// Resolve the bearer token in `headers`.
 pub fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<TokenIdentity, ApiError> {

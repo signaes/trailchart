@@ -2,9 +2,9 @@
 
 use std::path::PathBuf;
 
-use trailchart_state::{Actor, AgentId};
+use crate::state::{Actor, AgentId};
 
-use crate::error::CliError;
+use crate::cli::error::CliError;
 
 /// Unix seconds.
 pub fn now() -> i64 {
@@ -67,7 +67,7 @@ pub fn since(text: &str, now: i64) -> Result<i64, CliError> {
     } else {
         text.to_owned()
     };
-    trailchart_protocol::parse_stamp(&stamp).ok_or_else(invalid)
+    crate::protocol::parse_stamp(&stamp).ok_or_else(invalid)
 }
 
 /// How long one instant is after another: `0s`, `45m`, `2h10m`, `3d4h`.

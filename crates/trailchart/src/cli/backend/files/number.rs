@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use crate::error::CliError;
+use crate::cli::error::CliError;
 
 /// The next free `<slug>-NNNN`, as a number.
 pub fn next(dir: &Path, slug: &str) -> Result<u32, CliError> {

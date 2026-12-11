@@ -7,8 +7,8 @@ use axum::{
 };
 use serde_json::{Value, json};
 use tower::ServiceExt;
-use trailchart_server::{App, router};
-use trailchart_store::{Scope, Store, handle, hash_token};
+use trailchart::server::{App, router};
+use trailchart::store::{Scope, Store, handle, hash_token};
 
 const NOW: i64 = 1_700_000_000;
 

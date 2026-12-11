@@ -1,8 +1,8 @@
 //! Agent tokens: generated once, stored hashed, revoked by handle or by agent.
 
+use crate::state::{Actor, AgentId};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use trailchart_state::{Actor, AgentId};
 
 /// What a token is allowed to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

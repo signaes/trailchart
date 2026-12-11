@@ -4,7 +4,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::id::{AgentId, CardId};
+use crate::state::id::{AgentId, CardId};
 
 /// Unix timestamp in seconds (UTC).
 pub type Timestamp = i64;
@@ -95,7 +95,7 @@ impl fmt::Display for BlockedOn {
 /// A broken invariant: the card is in a shape the machine never produces.
 ///
 /// This is a bug signal, not a user error — either a database row was written
-/// by something other than [`apply`](crate::apply), or a migration went wrong.
+/// by something other than [`apply`](crate::state::apply), or a migration went wrong.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Invariant {
     /// `in_progress` without an owner: nobody to blame and nobody to bill.
@@ -239,7 +239,7 @@ impl Card {
 
     /// True when the card looks abandoned: claimed, but the lease has lapsed.
     ///
-    /// The machine turns this into `idle` through [`settle`](crate::settle);
+    /// The machine turns this into `idle` through [`settle`](crate::state::settle);
     /// the board shows it as the `off-trail` column.
     pub fn is_off_trail(&self, now: Timestamp) -> bool {
         self.state == CardState::InProgress

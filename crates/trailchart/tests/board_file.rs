@@ -5,7 +5,7 @@
 //! thing that keeps a rewrite from churning a diff is that one canonical form
 //! comes out of `render`.
 
-use trailchart_protocol::{BoardFile, FORMAT_VERSION};
+use trailchart::protocol::{BoardFile, FORMAT_VERSION};
 
 const BOARD: &str = "\
 version = 1

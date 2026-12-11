@@ -2,8 +2,8 @@
 
 use std::fmt;
 
+use crate::state::{BlockedOn, CardId, Command};
 use serde::{Deserialize, Serialize};
-use trailchart_state::{BlockedOn, CardId, Command};
 
 /// Body of `POST /api/v1/cards`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

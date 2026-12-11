@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use clap::Parser;
-use trailchart_server::{App, router};
-use trailchart_store::Store;
+use trailchart::server::{App, router};
+use trailchart::store::Store;
 
 #[derive(Debug, Parser)]
 #[command(name = "trailchartd", version, about = "trailchart server")]
@@ -27,7 +27,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "trailchart_server=info,tower_http=warn".into()),
+                .unwrap_or_else(|_| "trailchart::server=info,tower_http=warn".into()),
         )
         .init();
 

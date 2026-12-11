@@ -2,8 +2,8 @@
 
 use std::path::PathBuf;
 
-use trailchart_state::{Actor, BlockedOn, Command};
-use trailchart_store::{DEFAULT_PROJECT, Scope, Store, StoreError};
+use trailchart::state::{Actor, BlockedOn, Command};
+use trailchart::store::{DEFAULT_PROJECT, Scope, Store, StoreError};
 
 const T0: i64 = 1_700_000_000;
 
@@ -13,7 +13,7 @@ fn temp_db() -> PathBuf {
 }
 
 fn hermes() -> Actor {
-    Actor::Agent(trailchart_state::AgentId::parse("hermes").unwrap())
+    Actor::Agent(trailchart::state::AgentId::parse("hermes").unwrap())
 }
 
 #[test]
@@ -409,7 +409,7 @@ fn a_database_from_before_projects_upgrades_and_keeps_its_cards() {
         // A board exactly as the previous build left it: schema applied, one
         // card, schema version 1.
         let conn = rusqlite::Connection::open(&path).unwrap();
-        conn.execute_batch(include_str!("../src/schema.sql"))
+        conn.execute_batch(include_str!("../src/store/schema.sql"))
             .unwrap();
         conn.execute(
             "INSERT INTO cards (id, title, state, attempts, reopens, version, created_at, updated_at)

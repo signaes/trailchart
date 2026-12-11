@@ -8,10 +8,10 @@
 //! implementation detail. It is the *file* format version, not the crate's, and a
 //! build refuses a manifest it does not understand instead of guessing.
 
+use crate::state::CardId;
 use serde::{Deserialize, Serialize};
-use trailchart_state::CardId;
 
-use crate::card_doc::DocError;
+use crate::protocol::card_doc::DocError;
 
 /// The `board.toml` format this build writes and understands.
 pub const FORMAT_VERSION: u32 = 1;

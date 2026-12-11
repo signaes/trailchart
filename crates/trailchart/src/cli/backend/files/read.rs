@@ -4,11 +4,11 @@
 //! the new one, never half of each, because a write replaces one file with one
 //! `write`; git conflict is the arbitration across machines.
 
-use trailchart_protocol::{CardDoc, CardView};
-use trailchart_store::Project;
+use crate::protocol::{CardDoc, CardView};
+use crate::store::Project;
 
 use super::{Files, card};
-use crate::error::CliError;
+use crate::cli::error::CliError;
 
 /// One card, wherever its project lives.
 pub(super) fn get(files: &Files, id: &str) -> Result<Option<CardView>, CliError> {
@@ -20,7 +20,7 @@ pub(super) fn get(files: &Files, id: &str) -> Result<Option<CardView>, CliError>
     }
     let project = match files.repo.load(slug) {
         Ok(project) => project,
-        Err(crate::repo::RepoError::NoProject(_)) => return Ok(None),
+        Err(crate::cli::repo::RepoError::NoProject(_)) => return Ok(None),
         Err(err) => return Err(err.into()),
     };
     let Some(doc) = project.cards.iter().find(|doc| doc.meta.id == id) else {

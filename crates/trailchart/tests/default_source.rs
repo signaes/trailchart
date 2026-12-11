@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command as Process, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use trailchart_protocol::{BoardFile, CardDoc, CardMeta, format_stamp};
-use trailchart_state::{Actor, AgentId, BlockedOn, Card, CardId, CardState, Command};
+use trailchart::protocol::{BoardFile, CardDoc, CardMeta, format_stamp};
+use trailchart::state::{Actor, AgentId, BlockedOn, Card, CardId, CardState, Command};
 
 const ID: &str = "demo-0001";
 
@@ -117,12 +117,12 @@ fn machine_card(card: &CardDoc, now: i64) -> Card {
         reopens: 0,
         version: 1,
         verified_at: None,
-        created_at: trailchart_protocol::parse_stamp(&meta.created).unwrap(),
+        created_at: trailchart::protocol::parse_stamp(&meta.created).unwrap(),
         updated_at: meta
             .claimed_at
             .as_deref()
-            .and_then(trailchart_protocol::parse_stamp)
-            .unwrap_or_else(|| trailchart_protocol::parse_stamp(&meta.created).unwrap()),
+            .and_then(trailchart::protocol::parse_stamp)
+            .unwrap_or_else(|| trailchart::protocol::parse_stamp(&meta.created).unwrap()),
     }
 }
 
@@ -250,7 +250,7 @@ fn the_state_verb_table_holds_on_the_default_source() {
                 cell.actor
             );
 
-            let machine = trailchart_state::apply(
+            let machine = trailchart::state::apply(
                 &machine_card(&fixture, now),
                 &cell.actor,
                 &cell.command,

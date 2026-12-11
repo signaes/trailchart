@@ -6,10 +6,10 @@
 //! The machine still decides legality, so file mode cannot accept an edge the
 //! board forbids.
 
-use trailchart_protocol::{CardDoc, CardView, format_stamp, parse_stamp};
-use trailchart_state::{AgentId, BlockedOn, Card, CardId, CardState};
+use crate::protocol::{CardDoc, CardView, format_stamp, parse_stamp};
+use crate::state::{AgentId, BlockedOn, Card, CardId, CardState};
 
-use crate::error::CliError;
+use crate::cli::error::CliError;
 
 /// The project a card id names: everything before the last dash.
 pub fn project_of(id: &str) -> Option<&str> {

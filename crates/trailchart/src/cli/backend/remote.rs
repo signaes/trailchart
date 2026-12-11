@@ -1,12 +1,12 @@
 //! The multi-machine backend: everything goes through the HTTP API.
 
+use crate::protocol::{CommandRequest, CreateCard};
+use crate::state::{Actor, CardEvent, Command};
+use crate::store::{Board, CardView, Outcome, Project, Scope, TokenRow};
 use serde_json::{Value, json};
-use trailchart_protocol::{CommandRequest, CreateCard};
-use trailchart_state::{Actor, CardEvent, Command};
-use trailchart_store::{Board, CardView, Outcome, Project, Scope, TokenRow};
 
-use crate::backend::{Backend, TokenTarget};
-use crate::error::CliError;
+use crate::cli::backend::{Backend, TokenTarget};
+use crate::cli::error::CliError;
 
 /// A backend that talks to a trailchart server.
 pub struct Remote {
@@ -122,7 +122,7 @@ fn decode_error(status: u16, text: &str) -> CliError {
 
 /// Encode a command into the wire body the server parses.
 ///
-/// The shape lives in `trailchart-protocol` with the test that pins it, so this
+/// The shape lives in `crate::protocol` with the test that pins it, so this
 /// file cannot disagree with the server about what a verb looks like.
 pub fn command_body(command: &Command, event_id: &str) -> Value {
     serde_json::to_value(CommandRequest::from_command(command, event_id))

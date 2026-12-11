@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use trailchart_cli::repo::Repo;
-use trailchart_protocol::{BoardFile, CardDoc, CardMeta};
-use trailchart_state::CardState;
+use trailchart::cli::repo::Repo;
+use trailchart::protocol::{BoardFile, CardDoc, CardMeta};
+use trailchart::state::CardState;
 
 fn temp_repo() -> PathBuf {
     // A counter, not a clock: two tests running in parallel can land in the same
@@ -179,7 +179,7 @@ fn numbers_are_allocated_above_the_highest_one_taken() {
 #[test]
 fn pull_absorbs_state_and_owners_but_never_the_prose() {
     let mut doc = card("demo-0001", CardState::Idle, vec!["demo-0002"]);
-    let view = trailchart_protocol::CardView {
+    let view = trailchart::protocol::CardView {
         id: "demo-0001".to_owned(),
         project: "demo".to_owned(),
         title: "a title the board has but the file does not".to_owned(),
@@ -199,7 +199,7 @@ fn pull_absorbs_state_and_owners_but_never_the_prose() {
     };
 
     assert!(
-        trailchart_cli::repo::absorb(&mut doc, &view),
+        trailchart::cli::repo::absorb(&mut doc, &view),
         "something changed"
     );
     assert_eq!(doc.meta.state, CardState::InProgress);
@@ -213,7 +213,7 @@ fn pull_absorbs_state_and_owners_but_never_the_prose() {
     assert_eq!(doc.meta.depends_on, vec!["demo-0002".to_owned()]);
 
     assert!(
-        !trailchart_cli::repo::absorb(&mut doc, &view),
+        !trailchart::cli::repo::absorb(&mut doc, &view),
         "a second pull changes nothing, so it writes nothing"
     );
 }

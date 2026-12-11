@@ -5,8 +5,8 @@
 //! reordered or dropped, one of these lines changes — and a CLI from a different
 //! build cannot silently talk past the server.
 
-use trailchart_protocol::CommandRequest;
-use trailchart_state::{BlockedOn, CardId, Command};
+use trailchart::protocol::CommandRequest;
+use trailchart::state::{BlockedOn, CardId, Command};
 
 /// Each command, the wire form it must produce, and whether it is human-only.
 fn table() -> Vec<(Command, &'static str, bool)> {

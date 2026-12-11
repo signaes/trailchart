@@ -1,12 +1,12 @@
 //! One error shape for every failure, with the status code agents can branch on.
 
+use crate::protocol::RequestError;
+use crate::store::StoreError;
 use axum::{
     Json,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use trailchart_protocol::RequestError;
-use trailchart_store::StoreError;
 
 /// What went wrong.
 #[derive(Debug)]
@@ -33,7 +33,7 @@ pub enum ApiError {
 }
 
 /// The JSON body every failure carries, shared with the CLI.
-pub use trailchart_protocol::ErrorBody;
+pub use crate::protocol::ErrorBody;
 
 impl ApiError {
     /// Stable code for this error.

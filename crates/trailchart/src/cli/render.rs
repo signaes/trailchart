@@ -2,10 +2,10 @@
 
 use std::fmt::Write as _;
 
-use trailchart_state::{CardEvent, EventKind};
-use trailchart_store::{Board, CardView, Outcome, Project, TokenRow};
+use crate::state::{CardEvent, EventKind};
+use crate::store::{Board, CardView, Outcome, Project, TokenRow};
 
-use crate::util;
+use crate::cli::util;
 
 const ID: usize = 24;
 const STATE: usize = 12;
@@ -135,7 +135,7 @@ pub fn history(events: &[CardEvent], now: i64) -> String {
         let _ = writeln!(
             out,
             "{}  {:>8}  {:<7} {:<15} {:<26} {:<15} {:>7}{reason}",
-            trailchart_protocol::format_stamp(event.at),
+            crate::protocol::format_stamp(event.at),
             // `#-` for the synthesized creation: it is not a stored record.
             event
                 .seq
@@ -267,7 +267,7 @@ fn status_note(view: &CardView) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use trailchart_state::{CardEvent, CardId, CardState, EventKind};
+    use crate::state::{CardEvent, CardId, CardState, EventKind};
 
     fn event(
         at: i64,

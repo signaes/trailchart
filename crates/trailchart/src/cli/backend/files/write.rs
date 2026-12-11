@@ -6,13 +6,13 @@
 
 use std::path::Path;
 
-use trailchart_protocol::{CardDoc, CardMeta, CardView, format_stamp};
-use trailchart_state::{Actor, CardState, Command};
-use trailchart_store::Outcome;
+use crate::protocol::{CardDoc, CardMeta, CardView, format_stamp};
+use crate::state::{Actor, CardState, Command};
+use crate::store::Outcome;
 
 use super::{Files, card, lock, number};
-use crate::error::CliError;
-use crate::repo;
+use crate::cli::error::CliError;
+use crate::cli::repo;
 
 /// Create a card with an id the caller chose, in a project that already exists.
 pub(super) fn create(
@@ -57,7 +57,7 @@ pub(super) fn create_numbered(
         Some(path) => repo::locate(Some(path))?,
         None => files.repo.clone(),
     };
-    let slug = crate::pick_project(files.project.as_deref(), &repo)?;
+    let slug = crate::cli::pick_project(files.project.as_deref(), &repo)?;
     let project = match repo.load(&slug) {
         Ok(project) => project,
         // `new` starts a project directory: the first card of a fresh repo.
@@ -106,7 +106,7 @@ pub(super) fn apply(
     };
     let current = card::to_card(doc, files.now)?;
     let transition =
-        trailchart_state::apply(&current, actor, command, files.now).map_err(CliError::from)?;
+        crate::state::apply(&current, actor, command, files.now).map_err(CliError::from)?;
     let mut next = doc.clone();
     card::absorb(&mut next, &transition.card, files.now);
     project.write_card(&next)?;

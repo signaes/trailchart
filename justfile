@@ -4,7 +4,7 @@
 check:
     ./scripts/check.sh
 
-# Assert the crate layering: state <- protocol <- store <- {cli, server}.
+# Assert the module layering: state <- protocol <- store <- {cli, server}.
 boundary:
     ./scripts/check-boundary.sh
 

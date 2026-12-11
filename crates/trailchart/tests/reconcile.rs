@@ -1,7 +1,7 @@
 //! The reconciliation table: every (file intent, board state, holder, actor)
 //! combination, and the one thing pushing it must do.
 
-use trailchart_state::{
+use trailchart::state::{
     Actor, AgentId, BlockedOn, CardId, CardState, Command, Decision, Intent, Snapshot, reconcile,
 };
 

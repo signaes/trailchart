@@ -1495,64 +1495,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "trailchart-cli"
-version = "0.1.0"
-dependencies = [
- "clap",
- "libc",
- "reqwest",
- "serde",
- "serde_json",
- "trailchart-protocol",
- "trailchart-state",
- "trailchart-store",
- "uuid",
-]
-
-[[package]]
-name = "trailchart-protocol"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "toml",
- "trailchart-state",
-]
-
-[[package]]
-name = "trailchart-server"
+name = "trailchart"
 version = "0.1.0"
 dependencies = [
  "axum",
  "clap",
+ "libc",
+ "reqwest",
+ "rusqlite",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
+ "toml",
  "tower",
  "tower-http",
  "tracing",
  "tracing-subscriber",
- "trailchart-protocol",
- "trailchart-state",
- "trailchart-store",
-]
-
-[[package]]
-name = "trailchart-state"
-version = "0.1.0"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "trailchart-store"
-version = "0.1.0"
-dependencies = [
- "rusqlite",
- "serde",
- "sha2",
- "trailchart-protocol",
- "trailchart-state",
  "uuid",
 ]
 

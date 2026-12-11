@@ -7,7 +7,7 @@
 
 use std::process::Command as Process;
 
-use trailchart_state::Command as Domain;
+use trailchart::state::Command as Domain;
 
 /// The subcommands `tt --help` lists, in order.
 ///

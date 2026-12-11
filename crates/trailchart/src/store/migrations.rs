@@ -6,7 +6,7 @@
 
 use rusqlite::Connection;
 
-use crate::error::StoreError;
+use crate::store::error::StoreError;
 
 /// The schema history; the index plus one is the version in `user_version`.
 ///

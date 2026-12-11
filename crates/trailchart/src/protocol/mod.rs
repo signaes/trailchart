@@ -1,9 +1,9 @@
 //! The wire: the shapes the CLI and the server exchange.
 //!
-//! Nothing here knows about SQLite, axum or clap. It depends on
-//! `trailchart-state` for the domain and on `serde` for the encoding. That is
-//! enough for the CLI and the server to be built, versioned and deployed apart,
-//! and it is the reason both sides cannot drift: there is one definition.
+//! Nothing here knows about SQLite, axum or clap. It sits on [`crate::state`]
+//! for the domain and on `serde` for the encoding. That is enough for the CLI
+//! and the server to share one definition, which is the reason both sides
+//! cannot drift.
 
 mod board_file;
 mod card_doc;

@@ -2,14 +2,12 @@
 
 use std::path::PathBuf;
 
-use trailchart_state::{Actor, CardEvent, Command};
-use trailchart_store::{
-    Board, CardView, DEFAULT_PROJECT, Outcome, Project, Scope, Store, TokenRow,
-};
+use crate::state::{Actor, CardEvent, Command};
+use crate::store::{Board, CardView, DEFAULT_PROJECT, Outcome, Project, Scope, Store, TokenRow};
 
-use crate::backend::{Backend, TokenTarget};
-use crate::error::CliError;
-use crate::util;
+use crate::cli::backend::{Backend, TokenTarget};
+use crate::cli::error::CliError;
+use crate::cli::util;
 
 /// A backend that talks straight to SQLite.
 pub struct Local {

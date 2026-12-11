@@ -11,11 +11,11 @@ pub use remote::Remote;
 
 use std::path::Path;
 
+use crate::state::{Actor, CardEvent, Command};
+use crate::store::{Board, CardView, Outcome, Project, Scope, TokenRow};
 use serde::Serialize;
-use trailchart_state::{Actor, CardEvent, Command};
-use trailchart_store::{Board, CardView, Outcome, Project, Scope, TokenRow};
 
-use crate::error::CliError;
+use crate::cli::error::CliError;
 
 /// One claim cleared by `tt take --reclaim`.
 ///

@@ -1,7 +1,7 @@
 //! Responses: the read models the CLI and the board hand out.
 
+use crate::state::{Card, CardEvent};
 use serde::{Deserialize, Serialize};
-use trailchart_state::{Card, CardEvent};
 
 /// A card as stored, flattened for output.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

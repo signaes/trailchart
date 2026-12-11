@@ -5,7 +5,7 @@
 //! duplicates. Guards (versions, ownership, reasons, leases) get their own
 //! tables below it.
 
-use trailchart_state::{
+use trailchart::state::{
     Actor, AgentId, BlockedOn, Card, CardId, CardState, Command, EventKind, LeaseSecs, Timestamp,
     TransitionError, apply, settle,
 };

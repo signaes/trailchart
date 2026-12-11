@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use trailchart_store::{Scope, Store, StoreError, handle, hash_token};
+use trailchart::store::{Scope, Store, StoreError, handle, hash_token};
 
 const T0: i64 = 1_700_000_000;
 
@@ -63,12 +63,14 @@ fn a_token_minted_before_the_column_still_works_and_spans_the_board() {
         // A board exactly as schema 3 left it: no tokens.project column, and the
         // token the operator has been using all along.
         let conn = rusqlite::Connection::open(&path).unwrap();
-        conn.execute_batch(include_str!("../src/schema.sql"))
+        conn.execute_batch(include_str!("../src/store/schema.sql"))
             .unwrap();
-        conn.execute_batch(include_str!("../src/migrations/002_projects.sql"))
+        conn.execute_batch(include_str!("../src/store/migrations/002_projects.sql"))
             .unwrap();
-        conn.execute_batch(include_str!("../src/migrations/003_created_events.sql"))
-            .unwrap();
+        conn.execute_batch(include_str!(
+            "../src/store/migrations/003_created_events.sql"
+        ))
+        .unwrap();
         conn.execute(
             "INSERT INTO tokens (token_hash, agent, scope, created_at)
              VALUES (?1, 'hermes', 'agent', ?2)",
