@@ -21,7 +21,7 @@ metadata:
 
 ```sh
 export TT_AGENT=<your name>
-export TT_SERVER=https://tt.example.com   # omit for a local board (`tt init`)
+export TT_SERVER=https://tt.example.com   # omit to use the repository's trailchart/ files
 export TT_TOKEN=tt_...                    # one per agent, shown once
 
 tt status                      # what needs attention, in order
@@ -51,17 +51,20 @@ tt log <id>                    # every record: who, when, how long in each state
 
 ## Cards in a repository
 
-A project can also live as files — `trailchart/<project>/board.toml` plus
-`cards/NNNN.md` — so the plan is reviewed and versioned next to the code:
+A project lives as files — `trailchart/<project>/board.toml` plus
+`cards/NNNN.md` — so the plan is reviewed and versioned next to the code. With no
+`--db` and no `--server`, the files *are* the board — `claim`, `done`, `block` and `verify` are read-modify-write on the card
+file, under a lock, so several agents on one machine can share it.
 
 ```sh
-tt export --project <slug> --dir .   # write the cards the board holds
-tt new --title "<work>"              # board first, then the file
-tt import --dir .                    # create cards the board has never seen
-tt pull --dir .                      # board -> files: state, owner, attempts
-tt push --dir .                      # files -> board: at most one command per card
-tt check --dir .                     # refuses a malformed or inconsistent file
+tt new --title "<work>"     # the next number in this project's cards/
+tt status                   # computed from the files
+tt check --dir .            # refuses a malformed or inconsistent file
+tt log <id>                 # git log --follow on the card file
 ```
+
+`export`, `import`, `pull` and `push` exist for the database and server modes; in
+the default mode they retire (a repository already is the board) and say so.
 
 The file carries **intent**; the board carries **what is true** (owner, lease,
 attempts, acceptance). A lease, a token or the event log never enters git — git
