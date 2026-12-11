@@ -38,7 +38,7 @@ fn card_in(state: CardState) -> Card {
         CardState::Blocked => {
             c.state = CardState::Blocked;
             c.blocked_on = Some(BlockedOn::Human);
-            c.blocked_reason = Some("waiting on the Example key".to_owned());
+            c.blocked_reason = Some("waiting on the deploy key".to_owned());
             c.version = 2;
         }
         CardState::Done => {

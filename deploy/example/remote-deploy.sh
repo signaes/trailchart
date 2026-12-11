@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Deploy trailchart to a host over SSH: sync, build there, install, restart.
 #
-#   deploy/remote-deploy.sh <ssh-host>
+#   deploy/example/remote-deploy.sh <ssh-host>
 #
 # Builds on the target so the binary matches its libc, and so the only artifact
 # that ever moves between machines is source code.
 set -euo pipefail
 
-host=${1:?usage: deploy/remote-deploy.sh <ssh-host>}
-root=$(cd "$(dirname "$0")/.." && pwd)
+host=${1:?usage: deploy/example/remote-deploy.sh <ssh-host>}
+root=$(cd "$(dirname "$0")/../.." && pwd)
 src_dir=trailchart-src
 
 echo "== syncing source to $host =="

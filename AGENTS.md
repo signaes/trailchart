@@ -107,7 +107,7 @@ You do not set fields. You run verbs, and the machine decides the next state.
 
 ```sh
 export TT_AGENT=<your name>
-export TT_SERVER=https://<your-domain>   # omit for a local board (`tt init`)
+export TT_SERVER=https://<your-domain>       # omit for a local board (`tt init`)
 export TT_TOKEN=tt_...                       # one per agent, shown once
 
 tt status                       # what needs attention, in order

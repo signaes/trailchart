@@ -1,6 +1,9 @@
 # Deploying trailchart
 
-Target: `<your-domain>` on the Example VPS (Ubuntu, 1 vCPU / 4 GB).
+An example layout for one small VPS (Ubuntu, 1 vCPU / 4 GB): a systemd unit, an
+env file, a Caddy vhost and a deploy script. Copy the directory, replace
+`<your-domain>`, `<your-vps-host>`, `<vps-ip>` and `<ssh-host>` with your own, and
+read every path before you run it.
 
 | Path | What |
 |---|---|
@@ -17,10 +20,14 @@ Target: `<your-domain>` on the Example VPS (Ubuntu, 1 vCPU / 4 GB).
 sudo useradd --system --home /opt/apps/trailchart --shell /usr/sbin/nologin trailchart
 sudo install -d -o trailchart -g trailchart /opt/apps/trailchart/current /var/lib/trailchart
 sudo install -m755 trailchartd trailchart /opt/apps/trailchart/current/
-sudo install -m644 deploy/env /opt/apps/trailchart/env
-sudo install -m644 deploy/trailchart.service /etc/systemd/system/trailchart.service
+sudo install -m644 deploy/example/env /opt/apps/trailchart/env
+sudo install -m644 deploy/example/trailchart.service /etc/systemd/system/trailchart.service
+sudo cp deploy/example/caddy.conf /etc/caddy/apps.d/<your-domain>.conf   # edit the hostname first
 sudo systemctl daemon-reload && sudo systemctl enable --now trailchart
 ```
+
+Point the domain's `A`/`AAAA` record at `<vps-ip>` (or wherever `<your-vps-host>`
+resolves) before Caddy asks for a certificate.
 
 ## Tokens
 
@@ -36,10 +43,18 @@ Revoke with `token revoke <agent>` from any human-scope session.
 
 ## Upgrade
 
+`remote-deploy.sh <ssh-host>` takes the target as its only argument: it syncs the
+source, builds there (so the binary matches the target's libc), installs both
+binaries, restarts the unit and checks the loopback health endpoint.
+
 ```sh
-# on the build host
-rsync -az --delete --exclude target --exclude .git ./ vps:trailchart-src/
-# on the vps
+deploy/example/remote-deploy.sh <ssh-host>
+```
+
+Doing it by hand on the host instead:
+
+```sh
+rsync -azc --delete --exclude target --exclude .git . <ssh-host>:trailchart-src/
 cd ~/trailchart-src && ~/.cargo/bin/cargo build --release --bins
 sudo install -m755 target/release/trailchartd target/release/trailchart /opt/apps/trailchart/current/
 sudo systemctl restart trailchart
@@ -53,6 +68,6 @@ sudo journalctl -u trailchart -n 50 --no-pager
 sudo -u trailchart sqlite3 /var/lib/trailchart/trailchart.db 'select id,state,version from cards'
 ```
 
-Backups: the database is one file; include `/var/lib/trailchart` in the existing
+Backups: the database is one file; include `/var/lib/trailchart` in your nightly
 restic job (or `sqlite3 ... "VACUUM INTO"` nightly). Agents' work is only as
 durable as this file.

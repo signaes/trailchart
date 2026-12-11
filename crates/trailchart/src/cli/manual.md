@@ -7,7 +7,7 @@ set and no record to edit.
 Configure once per session; `tt doctor` prints how the CLI resolved it:
 
 ```sh
-export TT_SERVER=https://<your-domain>   # a server; omit and tt uses trailchart/ here
+export TT_SERVER=https://<your-domain>       # a server; omit and tt uses trailchart/ here
 export TT_TOKEN=tt_...                       # your token, shown once when minted
 export TT_AGENT=hermes                       # your name: what --as defaults to
 export TT_PROJECT=demo                       # optional: pin one project

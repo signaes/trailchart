@@ -6,10 +6,10 @@ about what is happening.
 Repo: <https://github.com/signaes/trailchart>
 Binary: `trailchart` (alias `tt`)
 
-**Live:** <https://<your-domain>/health> — SQLite at
-`/var/lib/trailchart/trailchart.db` on the VPS, `trailchart.service`, Caddy in
-front. `deploy/remote-deploy.sh <ssh-host>` ships a change: rsync, build on the
-target, install, restart.
+**Server:** one `trailchartd` behind Caddy, SQLite at
+`/var/lib/trailchart/trailchart.db`, run by `trailchart.service`.
+`deploy/example/` is the whole layout: rsync, build on the target, install,
+restart, check `/health`.
 
 ## Quickstart
 
@@ -54,7 +54,7 @@ prints the whole contract from the binary, offline and with no database, and
 | S0 | Card state machine, invariants, table-driven tests | **done** |
 | S1 | SQLite persistence: cards, event log, tokens | **done** |
 | S2 | `tt` CLI: local and remote, exit codes, idempotent events | **done** |
-| S3 | `trailchartd`: HTTP API with bearer tokens | **done** — live at <your-domain> |
+| S3 | `trailchartd`: HTTP API with bearer tokens | **done** |
 | S3.5 | Cards as files (`export`, `new`, `import`, `pull`, `push`), `tt log` | **done** |
 | S3.6 | File mode: `--source files` reads and writes the cards themselves (phase 1, opt-in) | **done** |
 | S3.7 | File mode is the default source; the verbs that lose meaning refuse or no-op | **done** |
@@ -363,11 +363,11 @@ take/claim, renew, release, block, done, show.
 
 ```sh
 export TT_AGENT=hermes
-export TT_SERVER=https://<your-domain>   # omit for a local board
+export TT_SERVER=https://<your-domain>       # omit for a local board
 export TT_TOKEN=tt_...                       # from `tt token add hermes`
 
 tt take                       # reclaim stale leases, claim the longest-idle card
-tt claim demo-rounding            # or claim a specific card
+tt claim demo-rounding        # or claim a specific card
 tt renew demo-rounding --lease 7200  # push the lease out; state and attempts hold
 tt block demo-rounding --on human --reason "which rounding rule?"   # the decision you need
 # or wait for another card; --depends-on is legal only with --on dependency:
@@ -375,8 +375,8 @@ tt block demo-rounding --on dependency --depends-on demo-0031 --reason "waits fo
 tt done demo-rounding --reason "tests green"
 tt human-done demo-rounding --reason "fixed by hand, no agent involved"   # human token
 tt status                     # what needs attention, in order
-tt show demo-rounding             # the card and its most recent transitions
-tt log demo-rounding              # everything that ever happened to it
+tt show demo-rounding         # the card and its most recent transitions
+tt log demo-rounding          # everything that ever happened to it
 tt events --since 12h --actor agent:hermes   # what one agent did today
 tt claim demo-rounding --event-id 8f3c…   # pin the id so a retried call is a no-op
 ```
