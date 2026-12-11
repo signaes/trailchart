@@ -147,13 +147,13 @@ sequenceDiagram
     participant H as human
 
     A->>B: claim demo-0007 --lease 3600
-    B-->>A: in_progress &middot; v2 &middot; owner hermes
+    B-->>A: in_progress, v2, owner hermes
     A->>B: renew demo-0007 --lease 3600
-    B-->>A: in_progress &middot; v3 &middot; attempts unchanged
+    B-->>A: in_progress, v3, attempts unchanged
     A->>B: done demo-0007 --reason "tests green"
-    B-->>A: done &middot; v4 &mdash; finished, not accepted
+    B-->>A: done, v4 - finished, not accepted
     H->>B: verify demo-0007
-    B-->>H: done &middot; v5 &middot; acceptance recorded
+    B-->>H: done, v5 - acceptance recorded
     Note over A,B: if the agent dies instead, the lease<br/>lapses and settle returns the card to idle
 ```
 
@@ -201,13 +201,13 @@ direction it does not belong:
 
 ```mermaid
 flowchart LR
-    repo["<code>trailchart/demo/</code><br/>board.toml + cards/0001.md<br/><b>intent</b> &mdash; what this repository needs"]
-    board[("the board<br/><b>truth</b> &mdash; owner, lease,<br/>attempts, acceptance, the log")]
+    repo["trailchart/demo/<br/>board.toml + cards/0001.md<br/>intent - what this repository needs"]
+    board[("the board<br/>truth - owner, lease,<br/>attempts, acceptance, the log")]
 
-    repo -- "export &middot; new" --> board
-    repo -- "import &mdash; cards the board has never seen" --> board
-    repo -- "push &mdash; at most one legal command per card" --> board
-    board -- "pull &mdash; state, owner, attempts, acceptance" --> repo
+    repo -- "export, new" --> board
+    repo -- "import - cards the board has never seen" --> board
+    repo -- "push - at most one legal command per card" --> board
+    board -- "pull - state, owner, attempts, acceptance" --> repo
 ```
 
 Nothing goes the other way: no lease, no token and no event log ever enters git,
@@ -320,7 +320,7 @@ One crate, `trailchart`, with one module per layer.
 flowchart TD
     cli["cli<br/><code>tt</code>"]
     server["server<br/><code>trailchartd</code>"]
-    store["store<br/>SQLite &middot; cards &middot; events &middot; tokens"]
+    store["store<br/>SQLite: cards, events, tokens"]
     protocol["protocol<br/>one wire, one card format"]
     state["state<br/>four states, transitions, invariants"]
 
