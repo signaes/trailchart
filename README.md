@@ -18,7 +18,7 @@ Local, as files: no database, no server, no token. `tt` reads and writes
 reviewed and versioned next to the code.
 
 ```sh
-cargo install --path crates/trailchart                   # once: `tt` and `trailchart` on PATH
+cargo install trailchart                                 # once: `tt` and `trailchart` on PATH
 tt project new demo --title "Demo"                     # trailchart/demo/board.toml (version = 1) and cards/
 tt new --title "Fold the 404 message"                  # card demo-0001, numbered for you
 ```
@@ -158,6 +158,12 @@ sequenceDiagram
 ```
 
 ## Install
+
+```sh
+cargo install trailchart          # the released crate: `tt` and `trailchart`
+```
+
+From a checkout, the same binaries without the registry:
 
 ```sh
 cargo build --release
