@@ -11,6 +11,9 @@ port=${PORT:-19180}
 # The server half must run on the default source, whatever the caller's shell
 # exported; the file half asks for itself explicitly.
 unset TT_SOURCE
+# Neither half may inherit a database from the caller: the server names its own
+# with --db, and the file half runs with nothing at all.
+unset TT_DB
 
 cleanup() {
     if [[ -n "${srv:-}" ]]; then
@@ -330,14 +333,25 @@ expect_exit 0 file_tt new --title "second file card"
 [[ -f "$frepo/trailchart/fboard/cards/fboard-0002.md" ]] || { echo "file mode new skipped a number"; exit 1; }
 expect_exit 0 file_tt human-done fboard-0002 --reason "filed by hand"
 
-# No database is opened on the way, even when TT_DB names one.
+# No database is opened on the way: the flag never consults the default path.
 set +e
-out=$(cd "$frepo" && env -u TT_SERVER -u TT_TOKEN TT_DB="$work/never.db" \
+out=$(cd "$frepo" && env -u TT_SERVER -u TT_TOKEN -u TT_DB HOME="$work/fhome" \
     "$bin/tt" --source files --project fboard status)
 got=$?
 set -e
 [[ $got -eq 0 && $out == *fboard-0001* ]] || { echo "file mode status failed: $out"; exit 1; }
-[[ ! -e "$work/never.db" ]] || { echo "file mode opened a database"; exit 1; }
+[[ ! -e "$work/fhome/.local/share/trailchart/trailchart.db" ]] || { echo "file mode opened a database"; exit 1; }
+# Naming a database next to the flag is a contradiction, not a winner.
+set +e
+msg=$(cd "$frepo" && env -u TT_SERVER -u TT_TOKEN TT_DB="$work/never.db" \
+    "$bin/tt" --source files --project fboard status 2>&1)
+got=$?
+set -e
+[[ $got -eq 1 && $msg == *"different boards"* ]] || {
+    echo "TT_DB next to --source files was not refused (exit $got): $msg"
+    exit 1
+}
+[[ ! -e "$work/never.db" ]] || { echo "a refused command opened a database"; exit 1; }
 
 # TT_SOURCE is the flag by another name.
 set +e
@@ -374,5 +388,67 @@ if command -v git >/dev/null; then
     git -C "$frepo" -c user.name=e2e -c user.email=e2e@example.com commit -qm "first card on file"
     expect_contains 'first card on file' file_tt log fboard-0001
 fi
+
+# --- The default source, with no environment at all -------------------------
+# A bare directory, `env -i`, no `--source`, no `--db`, no `TT_*`: the files are
+# the board. This is the block that proves the flip, so it must not lean on
+# anything the caller's shell happened to export.
+bare="$work/bare"
+mkdir -p "$bare/home"
+bare_tt() {
+    (cd "$bare" && env -i PATH="$PATH" HOME="$bare/home" "$bin/tt" "$@")
+}
+bare_card="$bare/trailchart/demo/cards/demo-0001.md"
+
+expect_exit 0 bare_tt --project demo new --title "the first card with nothing set"
+[[ -f "$bare_card" ]] || { echo "the default source wrote no card"; exit 1; }
+expect_contains 'demo-0001' bare_tt status
+expect_contains 'state.*idle' bare_tt list --json
+expect_exit 0 bare_tt claim demo-0001 --as hermes
+expect_contains 'state = "in_progress"' cat "$bare_card"
+expect_contains 'owner = "hermes"' cat "$bare_card"
+# A second claim is refused by the machine, exactly as on any other board.
+expect_exit 4 bare_tt claim demo-0001 --as opencode
+# No database exists anywhere it could have gone.
+[[ ! -e "$bare/home/.local/share/trailchart/trailchart.db" ]] || {
+    echo "the default source opened a database"
+    exit 1
+}
+
+# A claim older than an age is cleared by an explicit act, and nothing else.
+set +e
+out=$(bare_tt take --reclaim 2h --reason "the claim is from yesterday")
+got=$?
+set -e
+[[ $got -eq 0 ]] || { echo "take --reclaim failed (exit $got): $out"; exit 1; }
+# It swept and claimed nothing, because the claim is younger than two hours.
+[[ $out == *"no claim older than 2h"* ]] || { echo "reclaim swept a fresh claim: $out"; exit 1; }
+
+# An explicit source that contradicts a flag is a usage error naming both.
+set +e
+msg=$(cd "$bare" && env -i PATH="$PATH" HOME="$bare/home" \
+    "$bin/tt" --source files --db "$work/never-flip.db" status 2>&1)
+got=$?
+set -e
+[[ $got -eq 1 && $msg == *"--source files"* && $msg == *"--db"* ]] || {
+    echo "a contradictory --source was not refused (exit $got): $msg"
+    exit 1
+}
+[[ ! -e "$work/never-flip.db" ]] || { echo "a refused command created a database"; exit 1; }
+
+# What a file cannot promise refuses and says so; nothing falls through to a
+# database that is not there.
+for verb in export import; do
+    set +e
+    msg=$(bare_tt --project demo "$verb" 2>&1)
+    got=$?
+    set -e
+    [[ $got -eq 4 && $msg == *"the files are the board"* ]] || {
+        echo "$verb did not refuse on the default source (exit $got): $msg"
+        exit 1
+    }
+done
+expect_contains 'nothing to pull' bare_tt --project demo pull
+expect_contains 'nothing to push' bare_tt --project demo push --as hermes
 
 echo "e2e ok"

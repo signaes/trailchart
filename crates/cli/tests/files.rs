@@ -15,6 +15,9 @@ fn temp_repo() -> PathBuf {
     let root =
         std::env::temp_dir().join(format!("trailchart-source-{}-{unique}", std::process::id()));
     std::fs::create_dir_all(root.join("trailchart/demo/cards")).unwrap();
+    // A home of its own, so the default database path is somewhere this test can
+    // look: file mode must never create one there.
+    std::fs::create_dir_all(root.join("home")).unwrap();
     let board = BoardFile {
         slug: "demo".to_owned(),
         title: "Demo".to_owned(),
@@ -52,19 +55,27 @@ fn seed(root: &Path, id: &str) {
     .unwrap();
 }
 
-/// Run `tt` in the repository, with a database path that must stay untouched.
+/// Run `tt` in the repository with the flag, and a home whose default database
+/// path must stay untouched: file mode opens nothing.
 fn tt(root: &Path, args: &[&str]) -> Output {
     let mut process = Command::new(env!("CARGO_BIN_EXE_tt"));
     process
         .current_dir(root)
         .args(args)
-        .env("TT_DB", root.join("never.db"))
+        .env("HOME", root.join("home"))
+        .env_remove("XDG_DATA_HOME")
+        .env_remove("TT_DB")
         .env_remove("TT_SERVER")
         .env_remove("TT_TOKEN")
         .env_remove("TT_PROJECT")
         .env_remove("TT_SOURCE")
         .env_remove("TT_AGENT");
     process.output().expect("tt must run")
+}
+
+/// The database `tt` would have opened had the flag not decided otherwise.
+fn default_db(root: &Path) -> PathBuf {
+    root.join("home/.local/share/trailchart/trailchart.db")
 }
 
 fn bytes(root: &Path, id: &str) -> String {
@@ -121,7 +132,9 @@ fn claim_done_and_reopen_are_written_into_the_file() {
             "tests green",
         ])
         .env("TT_SOURCE", "files")
-        .env("TT_DB", root.join("never.db"))
+        .env("HOME", root.join("home"))
+        .env_remove("XDG_DATA_HOME")
+        .env_remove("TT_DB")
         .env_remove("TT_SERVER")
         .env_remove("TT_TOKEN")
         .env_remove("TT_PROJECT")
@@ -151,10 +164,7 @@ fn claim_done_and_reopen_are_written_into_the_file() {
     assert!(!text.contains("owner"), "{text}");
 
     // Not one byte of a database was created on the way.
-    assert!(
-        !root.join("never.db").exists(),
-        "file mode opened a database"
-    );
+    assert!(!default_db(&root).exists(), "file mode opened a database");
 }
 
 #[test]
@@ -175,7 +185,9 @@ fn two_processes_racing_one_claim_produce_one_winner() {
                 "--as",
                 agent,
             ])
-            .env("TT_DB", root.join("never.db"))
+            .env("HOME", root.join("home"))
+            .env_remove("XDG_DATA_HOME")
+            .env_remove("TT_DB")
             .env_remove("TT_SERVER")
             .env_remove("TT_TOKEN")
             .env_remove("TT_PROJECT")

@@ -48,7 +48,7 @@ impl fmt::Display for RepoError {
         match self {
             Self::NotARepo(path) => write!(
                 f,
-                "no trailchart/ directory at or above {path}; run `tt export --project <slug>` to create one"
+                "no trailchart/ directory at {path}: `tt --project <slug> new --title <text>` starts one, and --db/TT_DB reads a database instead"
             ),
             Self::NoProject(slug) => write!(f, "no project '{slug}' in this repository"),
             Self::Io(why) => write!(f, "{why}"),
@@ -94,7 +94,9 @@ impl Repo {
                 return Ok(Self { root: candidate });
             }
         }
-        Err(RepoError::NotARepo(start.display().to_string()))
+        Err(RepoError::NotARepo(
+            start.join("trailchart").display().to_string(),
+        ))
     }
 
     /// The directory itself.
@@ -108,7 +110,14 @@ impl Repo {
     }
 
     /// Project slugs, in order.
+    ///
+    /// A directory that does not exist has no projects, and says why: the file
+    /// backend is the default, so `tt status` in a tree with no `trailchart/`
+    /// must name that instead of failing to read it.
     pub fn projects(&self) -> Result<Vec<String>, RepoError> {
+        if !self.root.is_dir() {
+            return Err(RepoError::NotARepo(self.root.display().to_string()));
+        }
         let entries = fs::read_dir(&self.root)
             .map_err(|e| RepoError::Io(format!("cannot read {}: {e}", self.root.display())))?;
         let mut slugs = Vec::new();

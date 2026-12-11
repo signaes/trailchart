@@ -56,7 +56,7 @@ pub(super) fn projects(files: &Files) -> Result<Vec<Project>, CliError> {
 }
 
 /// The projects in scope: the pinned one, or every project in the repository.
-fn slugs(files: &Files) -> Result<Vec<String>, CliError> {
+pub(super) fn slugs(files: &Files) -> Result<Vec<String>, CliError> {
     if files.project.is_some() {
         return Ok(vec![files.slug()?]);
     }

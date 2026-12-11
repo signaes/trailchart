@@ -7,11 +7,15 @@ set and no record to edit.
 Configure once per session; `tt doctor` prints how the CLI resolved it:
 
 ```sh
-export TT_SERVER=https://<your-domain>   # omit for a local board
+export TT_SERVER=https://<your-domain>   # a server; omit and tt uses trailchart/ here
 export TT_TOKEN=tt_...                       # your token, shown once when minted
 export TT_AGENT=hermes                       # your name: what --as defaults to
 export TT_PROJECT=demo                       # optional: pin one project
 ```
+
+With none of `TT_SERVER` or `TT_DB` set, the board is this repository's own card
+files: `trailchart/<project>/cards/`. `TT_DB` names a SQLite database instead,
+and an explicit `--source` decides either way — see `verbs` for the table.
 
 `tt --help` lists every flag. `tt man` prints this file.
 
@@ -45,10 +49,28 @@ the work). Report finished work as finished, never as accepted.
 
 ## verbs
 
-These flags work on every verb: `--source files`, `--db <path>`, `--server <url>`,
-`--token <t>`, `-p/--project <slug>`, `--json`, `--event-id <id>`. Each reads an
-environment variable too: `TT_SOURCE`, `TT_DB`, `TT_SERVER`, `TT_TOKEN`,
-`TT_PROJECT`, `TT_EVENT_ID`.
+These flags work on every verb: `--source files|db`, `--db <path>`,
+`--server <url>`, `--token <t>`, `-p/--project <slug>`, `--json`, `--event-id
+<id>`. Each reads an environment variable too: `TT_SOURCE`, `TT_DB`,
+`TT_SERVER`, `TT_TOKEN`, `TT_PROJECT`, `TT_EVENT_ID`.
+
+Where the board lives is decided once and never guessed:
+
+| `--source` | `--db` | `--server` | Source |
+|---|---|---|---|
+| — | — | — | this repository's files: `trailchart/<project>/` |
+| — | set | — | that SQLite database |
+| — | — | set | that server |
+| — | set | set | the server: a token only ever travels there |
+| `files` | — | — | this repository's files |
+| `db` | set or — | — | a database: `--db`, else the default path |
+
+An explicit `--source` that contradicts `--db` or `--server` is exit 1 naming
+both, never a silent winner. Nothing is inferred from the working tree: export
+`TT_DB` in a checkout and `tt` uses that database even though `trailchart/` sits
+right there. `tt doctor` prints what was resolved. The file board is the
+default, so a repository with cards needs no flags at all — and the rest of this
+manual applies unchanged, except where `files` says a verb has no meaning there.
 
 `--version` is optional everywhere. Leave it out and the CLI reads the card and
 uses the version it just saw. Pass the version from `tt show` when the board must
@@ -57,7 +79,8 @@ prove you acted on what you read.
 | Verb | Flags | What it does |
 |---|---|---|
 | `status` | — | The board, bucketed by where it needs you. |
-| `take` | `--as` `--lease` | Reclaim lapses, claim the longest-idle card. |
+| `take` | `--as` `--lease` | Reclaim lapses, claim the longest-idle card. `--as` is required here. |
+| `take --reclaim <age>` | `--reason` | File mode only: force-release every claim older than `<age>`, claim nothing. |
 | `claim <id>` | `--as` `--lease` `--version` | `idle -> in_progress`; `attempts` +1. |
 | `renew <id>` | `--as` `--lease` `--version` | Push your lease out; nothing else moves. |
 | `release <id>` | `--as` `--reason` `--version` | Hand it back to the pool. |
@@ -77,9 +100,14 @@ prove you acted on what you read.
 Defaults and traps:
 
 - `--lease` is seconds, default 1800, measured from now — it does not add.
-- `--as` is required on `take`, `claim`, `renew`, `release`, `done`; it defaults
-  to `human` on `block`, `unblock`, `reopen`; it does not exist on `verify`,
-  `force-release` or `human-done`, which always act as the human.
+- `--as` is required on `take` (unless `--reclaim` is given), `claim`, `renew`,
+  `release`, `done`; it defaults to `human` on `block`, `unblock`, `reopen`; it
+  does not exist on `verify`, `force-release` or `human-done`, which always act as
+  the human.
+- `--reclaim` takes an age (`30m`, `12h`, `7d`, `2026-12-01`) and is file mode
+  only: a database expires a lease on its own. It claims nothing, so it is not
+  combined with `--as`; run `tt take --as <agent>` after it. `--reason` is only
+  meaningful with it.
 - `--reason` is mandatory on `block`, `reopen` and `force-release`, and refused
   when empty; whitespace counts as empty. Elsewhere it is optional but recorded.
 - `--on` is `human`, `dependency` or `self`. `--depends-on` is required exactly
@@ -127,7 +155,9 @@ is a bug in the board, not something you caused:
 A lapsed lease does not move the card by itself. It stays `in_progress` and stays
 yours until `tt settle` or another agent's `tt take` runs the reclaim; until then
 `renew` still works. Watch for the card under OFF TRAIL, and read `tt show`
-rather than assuming your lease is alive.
+rather than assuming your lease is alive. A file board has neither a lease nor a
+clock, so the same situation is cleared by `tt take --reclaim <age>`; see
+`files`.
 
 `attempts` counts claims and `reopens` counts rejections. Many attempts means
 hard work; many reopens means it was done badly.
@@ -148,16 +178,20 @@ exit 0.
 | 6 | unknown or revoked token | Stop; ask your operator for one. |
 | 7 | the token forbids this | Stop; the identity or project is wrong. |
 
-- Exit 1 is your typo: unknown flag, unknown state name, bad `--since`, malformed
-  `--as`, or server mode with no `--token` at all.
+- Exit 1 is your typo: unknown flag, unknown state name, bad `--since`, a bad
+  `--reclaim` age, malformed `--as`, server mode with no `--token` at all, an
+  explicit `--source` that contradicts `--db` or `--server`, or `--reclaim`
+  against a database or a server (leases expire there on their own).
 - Exit 2 names both versions (`you had version 4, it is 6`). Re-read with
   `tt show` and retry with the version you just read. Never retry the stale one.
 - Exit 3 also covers an unknown project slug and an unknown token handle. A
   project is never created implicitly; a typo must not fork the board.
 - Exit 4 covers `done` on an `idle` card, `claim` on a live one, `claim --as
   human`, an empty `--reason`, `--depends-on` with `--on human`, a second
-  `verify`, and a `check` or `push` that found problems. Repeating it changes
-  nothing; the state is the answer.
+  `verify`, and a `check` or `push` that found problems. In file mode it also
+  covers `export`/`import` (there is nothing to copy), `renew`, `settle`,
+  `events`, `init` and the token verbs (that board has no lease, log, database or
+  token). Repeating it changes nothing; the state is the answer.
 - Exit 5 means the write may still have landed. Retry with the same `--event-id`
   and the replay is free.
 - Exit 6 is missing, unknown or revoked. Exit 7 is a valid token that is not
@@ -185,7 +219,8 @@ actor, the time the card spent in the state it left, and the reason.
   whole board, so logs from different cards merge on one key. `version` stays per
   card. `#-` marks a record that was never stored.
 - The log is append-only and lives on the server beside the cards. Git has no
-  clock and no identity to enforce, so nothing of it enters a repository.
+  clock and no identity to enforce, so nothing of it enters a repository; a file
+  board keeps none at all, and `tt log` there is `git log --follow`.
 - Creation is a recorded event: kind `created`, version 0, actor = the identity
   that asked (the token, over a server; `system` on a local board). On a board
   migrated from an older schema the row is synthesized at read time, with actor
@@ -227,20 +262,22 @@ created = "2026-12-10T11:00:00Z"
 The remote backend prints the message twice.
 ```
 
-The file carries intent — what this repository needs — unless `--source files`
-is given (below), when the file is the whole board. Otherwise the board carries
-truth — who holds the card, how many attempts it took, whether it was accepted.
-`state` in the file means "ready", not "unclaimed"; `pull` overwrites it with the
-board's, so a pull followed by a push sends nothing.
+The file carries intent — what this repository needs — and the board carries
+truth — who holds the card, how many attempts it took, whether it was accepted —
+*when the board is a database or a server*. There, `state` in the file means
+"ready", not "unclaimed", and `pull` overwrites it with the board's, so a pull
+followed by a push sends nothing. On the default source (no `--db`, no
+`--server`, see `verbs`) there is no second side: the file is the board, and
+every verb edits it in place.
 
-| Verb | Direction | What it does |
+| Verb | On a database or a server | On the default source (the files) |
 |---|---|---|
-| `export` | board to files | Needs `--project`; writes its cards. |
-| `new` | both | Next number, board and file; a human act. |
-| `import` | files to board | Only cards the board has never seen. |
-| `pull` | board to files | Existing files only; never creates one. |
-| `push` | files to board | One legal command per card; exit 4 on the rest. |
-| `check` | read only | Manifests and cards; exit 4 on problems. |
+| `export` | Needs `--project`; writes its cards. | Refuses: the files are already the board; use `new`. |
+| `new` | Next number, board and file. | Next number, the file only. |
+| `import` | Only cards the board has never seen. | Refuses: the files are already the board; use `new`. |
+| `pull` | Board to files; existing files only. | No-op that says so: nothing is derived on either side. |
+| `push` | One legal command per card; exit 4 on the rest. | No-op that says so, for the same reason. |
+| `check` | Manifests and cards; exit 4 on problems. | Unchanged. |
 
 ```sh
 tt --project demo export --dir .          # board -> trailchart/demo/cards/
@@ -257,7 +294,8 @@ out and the nearest `trailchart/` at or above the working directory is used.
 - `export` refuses a card whose id is not `<slug>-<number>`; file-backed cards are
   numbered per project, and renaming one silently would make its path lie.
 - `new` creates the project too when the board does not know it. That is
-  structural, so an agent token gets 403 there, exactly as on `project new`.
+  structural, so an agent token gets 403 there, exactly as on `project new`. On
+  the default source it only writes the file; there is no board to create it on.
 - `import` leaves existing cards alone and never edits one. Each card lands in
   the project of the directory it sits in — `trailchart/demo/cards/demo-0007.md`
   is a `demo` card — so a multi-project repository imports without `--project`.
@@ -277,14 +315,15 @@ out and the nearest `trailchart/` at or above the working directory is used.
 - A card never moves project: its id is its path.
 - Nothing git cannot enforce ever enters git: no lease, no token, no event log.
 
-### `--source files`: the files are the board
+### The files as the board (the default)
 
-Pass `--source files` (or `TT_SOURCE=files`) and `tt` reads and writes
-`trailchart/<project>/cards/` directly: no database, no server, no token. This
-is opt-in; without the flag the database stays the default. Asked for by name it
-wins over `--db` and `TT_SERVER`: nothing is inferred from what happens to be
-set. It is the first half of a deliberate flip, so a half-built file backend can
-never be what loses a claim.
+With neither `--db` nor `--server` — and again when you ask for it with
+`--source files` or `TT_SOURCE=files` — `tt` reads and writes
+`trailchart/<project>/cards/` directly: no database, no server, no token. The
+precedence table is in `verbs`; the rule that matters is that nothing is
+inferred, so an exported `TT_DB` still means that database even inside a
+checkout. A verb that has no meaning without a second side refuses instead of
+pretending, and the refusal names the mode.
 
 - The same verbs work: `claim`, `release`, `done`, `reopen`, `block`, `unblock`,
   `verify`, `human-done`, `take`, `list`, `status`, `show`, `new` and `log`.
@@ -302,20 +341,29 @@ never be what loses a claim.
   number to print; leave `--version` out and read a git conflict, not a version,
   as the sign that someone moved the card. There is no rejection counter either:
   `reopens` prints 0, and the rejections are the commits that say so.
-- Nothing expires on its own. There is no lease: `claim --lease` is accepted and
-  ignored, `tt renew` refuses with "file mode has no leases" because there is no
-  deadline to push out, and `tt settle` refuses for the same reason. A dead
-  agent's claim stays until someone `release`s or `force-release`s it. That is
-  why the claim instant is recorded.
+- Nothing expires on its own, because there is no clock. `claim --lease` is
+  accepted and ignored; `tt renew` and `tt settle` refuse with "file mode has no
+  leases"; `tt events` refuses with "file mode keeps no event log"; and the token
+  verbs refuse with "file mode has no tokens". Each message says which mode it is
+  and what to use instead.
+- A stale claim is an explicit act: `tt take --reclaim <age>` force-releases
+  every claim whose `claimed_at` is older than `<age>` and claims nothing, and
+  `tt force-release <id> --reason <why>` clears one you can name. `--reclaim`
+  prints one line per card with the age of the claim it cleared and the `--reason`
+  you gave — that text is your record, because a card file keeps no event log, so
+  put it in the commit. A card held without a `claimed_at` cannot be shown to be
+  stale and is left alone.
 - History is git's. `tt log <id>` runs `git log --follow` on the card file, and a
-  directory that is not a git repository is told so in one sentence. There is no
-  event log, so `tt events` refuses; `tt show` still opens with `created`.
+  directory that is not a git repository is told so in one sentence. `tt show`
+  still opens with `created`.
 - `tt new` takes the highest number in `cards/` plus one. Gaps are never filled:
   a missing number is a card that was removed, and reusing it would give two
   cards one history.
-- `export`, `import`, `pull` and `push` need a board and a file on opposite
-  sides; here they refuse, because the files are the board. `check --dir` still
-  validates them.
+- `export` and `import` refuse (exit 4): a repository already is the board, so
+  there is nothing to copy in either direction. Use `tt new` to add a card and
+  `tt check` to validate them. `pull` and `push` are no-ops that say so, so a
+  script that ends every edit with `tt push` keeps working and never claims to
+  have sent anything.
 
 ## tokens
 
@@ -343,14 +391,19 @@ refuses to run (exit 1); a token that is unknown or revoked gets exit 6.
 
 Locally (`--db`, no `--server`) there is no authentication: `--as` is taken at
 its word and `human` is just a name. Everything above is enforced by
-`trailchartd`, so do not rely on a local board to catch a wrong identity.
+`trailchartd`, so do not rely on a local board to catch a wrong identity. On the
+default source there are no tokens at all, and the `token` verbs refuse: nothing
+there could enforce one.
 
 ## rules
 
 1. Renew before the lease lapses. Long work gets a long `--lease` and a `renew`
-   as you go; renewing is not progress, so it never counts as an attempt.
+   as you go; renewing is not progress, so it never counts as an attempt. A file
+   board has no lease to renew: read `claimed_at` in `tt show` instead.
 2. Release instead of disappearing. A card you abandon blocks the pool until a
-   lease lapses; a release costs one verb.
+   lease lapses; a release costs one verb. On a file board nothing lapses on its
+   own — your claim stays forever until you `release` it or a human runs
+   `tt take --reclaim <age>`.
 3. Block with a reason when you need a human. `--on human` carries the exact
    question, and it is the one state the clock never reclaims.
 4. Never report work as accepted when you only finished it. `done` is yours,

@@ -21,6 +21,7 @@ target, install, restart.
 | S3 | `trailchartd`: HTTP API with bearer tokens | **done** — live at <your-domain> |
 | S3.5 | Cards as files (`export`, `new`, `import`, `pull`, `push`), `tt log` | **done** |
 | S3.6 | File mode: `--source files` reads and writes the cards themselves (phase 1, opt-in) | **done** |
+| S3.7 | File mode is the default source; the verbs that lose meaning refuse or no-op | **done** |
 | S4 | Human UI: login, board columns, comments | next |
 
 ## Why four states and not five
@@ -125,8 +126,11 @@ sequenceDiagram
 cargo build --release
 install -m755 target/release/trailchart target/release/trailchartd ~/.local/bin/
 ln -sf trailchart ~/.local/bin/tt
-tt init                      # creates ~/.local/share/trailchart/trailchart.db
+tt init --db ~/.local/share/trailchart/trailchart.db   # a database, if you want one
 ```
+
+With no `--db` and no `TT_SERVER`, `tt` works on the `trailchart/` directory at or
+above the working directory: the files are the board, and no database is opened.
 
 ## Projects
 
@@ -221,21 +225,28 @@ directory owns only the cards in it — it is a subset of the project, never a
 mirror, so `export` writes what it was given and `check` says nothing about cards
 that live elsewhere.
 
-### The files as the board (`--source files`)
+### The files as the board (the default)
 
-Pass `--source files` (or `TT_SOURCE=files`) and the cards are the board:
-`claim`, `done`, `block`, `reopen`, `verify` and the rest read and write
-`cards/` directly, with no database and no server. It is opt-in — without the
-flag `tt` still uses `--db` or `TT_SERVER` — and phase 1 of the flip,
-deliberately: a half-built file backend must never be the thing that loses
-someone's claims.
+With neither `--db` nor `--server`, the cards are the board: `claim`, `done`,
+`block`, `reopen`, `verify` and the rest read and write `trailchart/<project>/cards/`
+directly, with no database and no server. `--source db` (or `--db`) keeps the old
+behaviour explicit, `--source files` names the files again, and an explicit
+`--source` that contradicts `--db` or `--server` is a usage error naming both
+rather than a silent winner. Nothing is inferred from the working tree: export
+`TT_DB` and that database is used even though `trailchart/` sits right there.
 
 Each write is a read-modify-write of one file under `flock` on
 `trailchart/<project>/.lock`. A file has no `version`, so a git conflict is the
-arbitration and `claimed_at` is how a stale claim stays visible; nothing
-expires, and `--as` is not authenticated. `tt log` is `git log --follow` on the
-card file, and `tt new` allocates the highest number plus one without filling a
-gap.
+arbitration and `claimed_at` is how a stale claim stays visible. `tt log` is
+`git log --follow` on the card file, and `tt new` allocates the highest number
+plus one without filling a gap.
+
+Nothing expires without a clock, so a stale claim takes an explicit act:
+`tt take --reclaim 2h` force-releases every claim older than the age and claims
+nothing, and `tt force-release <id> --reason <why>` clears one by name. `renew`,
+`settle`, `events` and the token verbs refuse here, each naming the mode; `export`
+and `import` refuse because there is no second side, while `pull` and `push` are
+no-ops that say so.
 
 ## Crates
 

@@ -3,8 +3,10 @@
 //! This is the third transport, and the weakest promise: there is no server, no
 //! database, no token and no lease. What it keeps is the state machine, an
 //! exclusive lock around every write on one machine, and git as the arbitration
-//! between machines. It is reachable only through an explicit `--source files`;
-//! the database stays the default until the flip ships on its own card.
+//! between machines. It is the default when neither `--db` nor `--server` is
+//! named; `--source db` asks for the database and `--source files` asks for this
+//! one, and a contradiction between an explicit source and a flag is a usage
+//! error rather than a winner.
 
 mod card;
 mod history;
@@ -15,10 +17,10 @@ mod write;
 
 use std::path::Path;
 
-use trailchart_state::{Actor, CardEvent, Command};
+use trailchart_state::{Actor, CardEvent, CardState, Command};
 use trailchart_store::{Board, CardView, Outcome, Project, Scope, TokenRow};
 
-use crate::backend::{Backend, TokenTarget};
+use crate::backend::{Backend, Reclaimed, TokenTarget};
 use crate::error::CliError;
 use crate::repo::{self, Repo};
 use crate::util;
@@ -138,9 +140,35 @@ impl Backend for Files {
 
     fn settle(&mut self) -> Result<Vec<CardEvent>, CliError> {
         Err(CliError::Rejected(
-            "file mode has no leases: nothing expires on its own, and a stale claim stays visible as claimed_at; releasing it is an explicit verb"
-                .to_owned(),
+            "file mode has no leases: nothing expires on its own, so a stale claim is cleared by `tt take --reclaim <age>` or `tt force-release <id> --reason <why>`".to_owned(),
         ))
+    }
+
+    /// Clear the claims a file can prove are old: `claimed_at` older than
+    /// `before`. A card held without a recorded instant cannot be shown to be
+    /// stale, so it is left alone; `tt check` is where a file that lies about
+    /// its own shape is caught.
+    fn reclaim_stale(&mut self, before: i64, reason: &str) -> Result<Vec<Reclaimed>, CliError> {
+        let mut cleared = Vec::new();
+        for slug in read::slugs(self)? {
+            let project = self.repo.load(&slug)?;
+            let stale: Vec<(String, i64)> = project
+                .cards
+                .iter()
+                .filter(|doc| doc.meta.state == CardState::InProgress)
+                .filter_map(|doc| {
+                    let at = trailchart_protocol::parse_stamp(doc.meta.claimed_at.as_deref()?)?;
+                    (at < before).then(|| (doc.meta.id.clone(), at))
+                })
+                .collect();
+            for (id, claimed_at) in stale {
+                // The machine still decides: `force-release` is legal from
+                // `in_progress` and is the same edge a human takes by hand.
+                write::apply(self, &Actor::Human, &id, &Command::force_release(reason, 1))?;
+                cleared.push(Reclaimed { id, claimed_at });
+            }
+        }
+        Ok(cleared)
     }
 
     fn events(
@@ -175,7 +203,7 @@ impl Backend for Files {
 
 fn no_tokens() -> CliError {
     CliError::Rejected(
-        "file mode has no tokens: --as is unauthenticated here, and nothing enforces it".to_owned(),
+        "file mode has no tokens: `--as` is unauthenticated here and nothing enforces it; --db or --server is a board that authenticates".to_owned(),
     )
 }
 

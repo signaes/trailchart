@@ -90,8 +90,7 @@ pub(super) fn apply(
         // A renewal pushes a lease out. There is no lease here, so saying
         // "renewed" would be a lie about a deadline that does not exist.
         return Err(CliError::Rejected(
-            "file mode has no leases: a claim does not expire, so there is nothing to renew"
-                .to_owned(),
+            "file mode has no leases: a claim does not expire, so there is nothing to renew; a claim that has gone stale is cleared with `tt take --reclaim <age>`".to_owned(),
         ));
     }
     let slug = card::project_of(id)

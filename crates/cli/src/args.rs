@@ -9,8 +9,9 @@ use clap::{Parser, Subcommand, ValueEnum};
 #[derive(Debug, Parser)]
 #[command(name = "trailchart", version, about, long_about = None)]
 pub struct Cli {
-    /// Where the board lives. `files` reads and writes this repository's card
-    /// files; the database stays the default until the flip ships.
+    /// Where the board lives. `files` is this repository's card files and is the
+    /// default when neither `--db` nor `--server` is given; `db` is the SQLite
+    /// database.
     #[arg(
         long,
         global = true,
@@ -20,11 +21,13 @@ pub struct Cli {
     )]
     pub source: Option<Source>,
 
-    /// SQLite database (default: $TT_DB, else ~/.local/share/trailchart/trailchart.db)
+    /// SQLite database (default: $TT_DB, else ~/.local/share/trailchart/trailchart.db).
+    /// Given, it wins over an unspecified source: a repository's files are never
+    /// inferred past it.
     #[arg(long, global = true, env = "TT_DB", value_name = "PATH")]
     pub db: Option<PathBuf>,
 
-    /// Talk to a server instead of a local database.
+    /// Talk to a server instead of a database or the repository's files.
     #[arg(long, global = true, env = "TT_SERVER", value_name = "URL")]
     pub server: Option<String>,
 
@@ -307,14 +310,23 @@ pub enum Cmd {
         reason: String,
     },
 
-    /// Reclaim lapsed leases, then claim the longest-idle card.
+    /// Reclaim lapsed leases, then claim the longest-idle card. In file mode,
+    /// `--reclaim <age>` clears a claim older than that age and claims nothing.
     Take {
-        /// Agent taking work.
+        /// Agent taking work. Required unless `--reclaim` is given.
         #[arg(long = "as", env = "TT_AGENT", value_name = "AGENT")]
-        agent: String,
+        agent: Option<String>,
         /// Lease length in seconds.
         #[arg(long, default_value_t = 1800)]
         lease: i64,
+        /// File mode only: force-release every claim older than this (`30m`,
+        /// `12h`, `7d`, `2026-12-01`) and claim nothing. A file board has no
+        /// clock, so nothing expires without this act.
+        #[arg(long, value_name = "AGE")]
+        reclaim: Option<String>,
+        /// Why the stale claims are being cleared; only with `--reclaim`.
+        #[arg(long, value_name = "WHY")]
+        reason: Option<String>,
     },
 
     /// Reclaim lapsed leases without claiming a card.
@@ -413,10 +425,17 @@ pub enum TokenCmd {
 }
 
 /// Where the board lives, when the default is not wanted.
+///
+/// With neither variant named, `tt` resolves the source itself: `--server`, then
+/// `--db`, then this repository's files. An explicit variant that contradicts
+/// `--db` or `--server` is a usage error naming both, never a silent winner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Source {
-    /// This repository's card files: no database, no server, no tokens.
+    /// This repository's card files: no database, no server, no tokens. The
+    /// default when no other source is named.
     Files,
+    /// The SQLite database: `--db`, or the default path.
+    Db,
 }
 
 /// Blocking reason as typed on the command line.

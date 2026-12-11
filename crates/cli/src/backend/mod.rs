@@ -11,10 +11,23 @@ pub use remote::Remote;
 
 use std::path::Path;
 
+use serde::Serialize;
 use trailchart_state::{Actor, CardEvent, Command};
 use trailchart_store::{Board, CardView, Outcome, Project, Scope, TokenRow};
 
 use crate::error::CliError;
+
+/// One claim cleared by `tt take --reclaim`.
+///
+/// The card is back in the pool; the instant is when the cleared claim began,
+/// which is the only evidence a file board keeps that the claim went stale.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Reclaimed {
+    /// The card whose claim was cleared.
+    pub id: String,
+    /// When the claim that was cleared began, unix seconds.
+    pub claimed_at: i64,
+}
 
 /// Which tokens a revoke names: one row by handle, or every row of an agent.
 ///
@@ -107,6 +120,18 @@ pub trait Backend {
     /// nothing to copy.
     fn is_file_board(&self) -> bool {
         false
+    }
+
+    /// Clear every claim older than `before`, recording `reason` for each.
+    ///
+    /// A database expires a lease on its own and `settle` reclaims it, so this
+    /// is file mode's explicit act: nothing there has a clock. The default
+    /// refuses rather than pretending, and says which mode it is.
+    fn reclaim_stale(&mut self, _before: i64, _reason: &str) -> Result<Vec<Reclaimed>, CliError> {
+        Err(CliError::Invalid(
+            "--reclaim is file mode only: with --db or --server a lease expires on its own and `tt take` already reclaims it"
+                .to_owned(),
+        ))
     }
 
     /// Create the next numbered card in the repository, when this backend owns

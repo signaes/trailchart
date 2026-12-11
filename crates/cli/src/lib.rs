@@ -12,6 +12,7 @@ mod render;
 pub mod repo;
 mod util;
 
+use std::path::Path;
 use std::process::ExitCode;
 
 use clap::Parser;
@@ -199,12 +200,58 @@ fn require_repo(repo: &repo::Repo) -> Result<(), CliError> {
 /// the board: there is no other side to copy to, and pretending would either
 /// duplicate the work or silently delete it.
 fn needs_a_board(backend: &dyn Backend, verb: &str) -> Result<(), CliError> {
-    if backend.is_file_board() {
-        return Err(CliError::Rejected(format!(
-            "`{verb}` copies between a board and the files; with `--source files` the files are the board"
-        )));
+    if !backend.is_file_board() {
+        return Ok(());
     }
-    Ok(())
+    Err(CliError::Rejected(format!(
+        "`{verb}` copies between a board and its files; in file mode (the default when no --db and no --server is given, or with --source files) the files are the board, so `tt new` adds a card and `tt check` validates them"
+    )))
+}
+
+/// Where the data lives once flags, environment and defaults are resolved.
+///
+/// Precedence is fixed and never inferred: an explicit `--source`/`TT_SOURCE`
+/// decides, and a contradiction with `--db`/`--server` is a usage error naming
+/// both rather than a quiet winner. With nothing explicit, `--server` comes
+/// first, then `--db`, and only then this repository's files — which is why
+/// setting `TT_DB` in a checkout keeps using the database even though
+/// `trailchart/` is right there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Choice {
+    /// `trailchart/<project>/cards/` at or above the working directory.
+    Files,
+    /// A SQLite database: `--db`, or the default path.
+    Database,
+    /// An HTTP server at this base URL.
+    Remote(String),
+}
+
+fn choose(
+    source: Option<Source>,
+    db: Option<&Path>,
+    server: Option<&str>,
+) -> Result<Choice, CliError> {
+    // An empty TT_SERVER means "no server", so `TT_SERVER= tt ...` works.
+    let server = server.map(str::trim).filter(|base| !base.is_empty());
+    match (source, db, server) {
+        (Some(Source::Files), Some(path), _) => Err(CliError::Invalid(format!(
+            "--source files and --db {} name different boards: --source/TT_SOURCE asks for the repository's files, --db/TT_DB for a database; pass one",
+            path.display()
+        ))),
+        (Some(Source::Files), None, Some(base)) => Err(CliError::Invalid(format!(
+            "--source files and --server {base} name different boards: --source/TT_SOURCE asks for the repository's files, --server/TT_SERVER for a server; pass one"
+        ))),
+        (Some(Source::Db), _, Some(base)) => Err(CliError::Invalid(format!(
+            "--source db and --server {base} name different boards: --source/TT_SOURCE asks for a database, --server/TT_SERVER for a server; pass one"
+        ))),
+        (Some(Source::Files), None, None) => Ok(Choice::Files),
+        // `--source db` keeps the old behaviour explicit, with `--db` or the
+        // default path; `--server` was refused above.
+        (Some(Source::Db), _, None) => Ok(Choice::Database),
+        (None, _, Some(base)) => Ok(Choice::Remote(base.to_owned())),
+        (None, Some(_), None) => Ok(Choice::Database),
+        (None, None, None) => Ok(Choice::Files),
+    }
 }
 
 /// Parse arguments and run.
@@ -249,20 +296,14 @@ fn execute(cli: Cli) -> Result<(), CliError> {
     }
     let json = cli.json;
     let db = cli.db.clone().unwrap_or_else(util::default_db_path);
-    // A file board wins when it is asked for by name. Nothing is inferred: an
-    // unset flag keeps the database, and TT_SERVER keeps the server.
-    let files = matches!(cli.source, Some(Source::Files));
-    // An empty TT_SERVER means "no server", so `TT_SERVER= tt ...` works.
-    let server = cli
-        .server
-        .as_deref()
-        .map(str::trim)
-        .filter(|base| !base.is_empty());
-    let mut backend: Box<dyn Backend> = if files {
-        Box::new(Files::open(cli.project.clone())?)
-    } else {
-        match server {
-            Some(base) => {
+    // The source is resolved once, by `choose`: an explicit `--source` decides
+    // and contradicts nothing, and with nothing explicit the files are the
+    // default only after `--server` and `--db` have had their turn.
+    let mut backend: Box<dyn Backend> =
+        match choose(cli.source, cli.db.as_deref(), cli.server.as_deref())? {
+            Choice::Files => Box::new(Files::open(cli.project.clone())?),
+            Choice::Database => Box::new(Local::open(db.clone(), cli.project.clone())?),
+            Choice::Remote(base) => {
                 let token = cli
                     .token
                     .clone()
@@ -270,11 +311,9 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                     .ok_or_else(|| {
                         CliError::Invalid("server mode needs --token or TT_TOKEN".to_owned())
                     })?;
-                Box::new(Remote::new(base.to_owned(), token, cli.project.clone())?)
+                Box::new(Remote::new(base, token, cli.project.clone())?)
             }
-            None => Box::new(Local::open(db.clone(), cli.project.clone())?),
-        }
-    };
+        };
     let now = util::now();
     // A caller may pin the idempotency key; otherwise every invocation gets one.
     let event_id = cli.event_id.clone().unwrap_or_else(util::event_id);
@@ -286,7 +325,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         Cmd::Init => {
             if backend.is_file_board() {
                 return Err(CliError::Rejected(
-                    "file mode has no database: trailchart/<project>/ is already the board"
+                    "file mode has no database: trailchart/<project>/ is already the board, so there is nothing to create; pass --db <path> to make one"
                         .to_owned(),
                 ));
             }
@@ -447,9 +486,19 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         }
 
         Cmd::Pull { dir } => {
-            needs_a_board(&*backend, "pull")?;
             let repo = repo::locate(dir.as_deref())?;
             require_repo(&repo)?;
+            if backend.is_file_board() {
+                // The files are both ends of the copy: there is no second side
+                // to pull from. Say so, with the counters a script already
+                // parses, rather than report a pull that never ran.
+                if json {
+                    println!("{}", json!({ "updated": 0, "absent": 0 }));
+                } else {
+                    println!("nothing to pull: the files are the board");
+                }
+                return Ok(());
+            }
             let (mut updated, mut missing) = (0, 0);
             for slug in projects_to_touch(&repo, backend.project())? {
                 let project = repo.load(&slug)?;
@@ -473,10 +522,23 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         }
 
         Cmd::Push { dir, agent } => {
-            needs_a_board(&*backend, "push")?;
-            let actor = util::actor(&agent)?;
             let repo = repo::locate(dir.as_deref())?;
             require_repo(&repo)?;
+            if backend.is_file_board() {
+                // Nothing is derived on the other side: state, owner, attempts
+                // and acceptance are all in the file already. A no-op that says
+                // so is what a script running `push` after every edit needs.
+                if json {
+                    println!(
+                        "{}",
+                        json!({ "sent": 0, "settled": 0, "stuck": Vec::<String>::new() })
+                    );
+                } else {
+                    println!("nothing to push: the files are the board");
+                }
+                return Ok(());
+            }
+            let actor = util::actor(&agent)?;
             let (mut sent, mut settled) = (0, 0);
             let mut stuck = Vec::new();
             for slug in projects_to_touch(&repo, backend.project())? {
@@ -686,7 +748,63 @@ fn execute(cli: Cli) -> Result<(), CliError> {
             emit(json, &outcome, || render::outcome(&outcome, now))?;
         }
 
-        Cmd::Take { agent, lease } => {
+        Cmd::Take {
+            agent,
+            lease,
+            reclaim,
+            reason,
+        } => {
+            if reason.is_some() && reclaim.is_none() {
+                return Err(CliError::Invalid(
+                    "--reason only means something with --reclaim: it is the text recorded for each claim cleared"
+                        .to_owned(),
+                ));
+            }
+            // `--reclaim` is the act a file board needs, because no clock
+            // expires a claim there. It sweeps and claims nothing, so the two
+            // halves stay separable: an agent takes work, and a referee clears
+            // what an agent that died left behind.
+            if let Some(age) = &reclaim {
+                if agent.is_some() {
+                    return Err(CliError::Invalid(
+                        "--reclaim sweeps stale claims and claims nothing; run `tt take --as <agent>` to take work after it".to_owned(),
+                    ));
+                }
+                let before = util::since(age, now).map_err(|_| {
+                    CliError::Invalid(format!(
+                        "--reclaim {age}: expected an age like 30m, 12h, 7d or 2026-12-01"
+                    ))
+                })?;
+                let why = reason.unwrap_or_else(|| format!("reclaim: claim older than {age}"));
+                let cleared = backend.reclaim_stale(before, &why)?;
+                if json {
+                    println!(
+                        "{}",
+                        json!({
+                            "before": trailchart_protocol::format_stamp(before),
+                            "reason": why,
+                            "reclaimed": cleared,
+                        })
+                    );
+                } else if cleared.is_empty() {
+                    println!("no claim older than {age}");
+                } else {
+                    for card in &cleared {
+                        println!(
+                            "{} reclaimed (claimed {} ago): {why}",
+                            card.id,
+                            util::age(card.claimed_at, now)
+                        );
+                    }
+                }
+                return Ok(());
+            }
+            let agent = agent.ok_or_else(|| {
+                CliError::Invalid(
+                    "take needs --as <agent>; `tt take --reclaim <age>` clears stale claims and claims nothing"
+                        .to_owned(),
+                )
+            })?;
             let actor = util::actor(&agent)?;
             // A file board has no leases, so there is nothing to reclaim; the
             // cards it can take are the ones that are `idle` right now.
@@ -796,7 +914,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         } => {
             if backend.is_file_board() {
                 return Err(CliError::Rejected(
-                    "file mode keeps no event log; `tt log <id>` reads the card's git history"
+                    "file mode keeps no event log: the card is the state and git is the history, so `tt log <id>` is the record here; --db or --server keeps one"
                         .to_owned(),
                 ));
             }
