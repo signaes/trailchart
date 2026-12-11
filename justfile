@@ -8,6 +8,17 @@ check:
 boundary:
     ./scripts/check-boundary.sh
 
+# Fail if a private address, an absolute home path or a token-shaped string is in
+# the tree, plus every string in your denylist (TT_LEAK_DENYLIST). The gate runs
+# this too; `leaks-history` is the one you run before publishing.
+leaks:
+    ./scripts/check-leaks.sh
+
+# The same checks, over every commit message and diff. Not in the gate: it is a
+# pre-publish check, and a rewrite is the only fix when it fires.
+leaks-history:
+    ./scripts/check-leaks.sh --history
+
 # Run the test suite.
 test:
     cargo test --workspace
