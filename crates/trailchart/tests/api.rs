@@ -8,7 +8,7 @@ use axum::{
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use trailchart::server::{App, router};
-use trailchart::store::{Scope, Store};
+use trailchart::store::{DEFAULT_PROJECT, Scope, Store};
 
 const NOW: i64 = 1_700_000_000;
 
@@ -588,8 +588,8 @@ async fn a_card_names_its_project_and_reads_can_be_narrowed() {
     )
     .await;
     assert_eq!(
-        loose["project"], "default",
-        "no project means the default one"
+        loose["project"], DEFAULT_PROJECT,
+        "no project means the one named for nobody in particular"
     );
 
     let (status, narrowed) = call(

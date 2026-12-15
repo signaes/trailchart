@@ -18,7 +18,7 @@ use crate::store::migrations;
 use crate::store::tokens::{self, Scope, TokenIdentity, TokenRow};
 
 /// Where cards land when the caller does not name a project.
-pub const DEFAULT_PROJECT: &str = "default";
+pub const DEFAULT_PROJECT: &str = "main";
 
 /// Every card read joins its project, so a view can name it.
 const CARD_SELECT: &str = "SELECT c.*, p.slug AS project \

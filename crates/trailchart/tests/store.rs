@@ -354,7 +354,7 @@ fn cards_land_in_their_project_and_reads_can_be_narrowed() {
         .collect();
     assert_eq!(
         counts,
-        vec![("default".to_owned(), 1), ("demo".to_owned(), 1)]
+        vec![("demo".to_owned(), 1), (DEFAULT_PROJECT.to_owned(), 1)]
     );
 }
 
@@ -429,7 +429,7 @@ fn a_database_from_before_projects_upgrades_and_keeps_its_cards() {
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 4, "the upgrade was recorded");
+    assert_eq!(version, 5, "the upgrade was recorded");
 
     // The upgrade backfilled a creation record, so an old card's history starts
     // at the beginning too rather than at its first transition.

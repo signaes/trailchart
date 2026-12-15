@@ -185,7 +185,7 @@ tt init --db ~/.local/share/trailchart/trailchart.db   # only for the SQLite boa
 ## Projects
 
 The board is partitioned. Every card belongs to exactly one project, and the
-default one (`default`) holds everything created before projects existed.
+one named `main` holds everything created before projects existed.
 
 ```sh
 tt project new demo --title "Demo"     # unbound tokens; the slug prefixes its card ids
