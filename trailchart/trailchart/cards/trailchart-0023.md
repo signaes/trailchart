@@ -1,7 +1,9 @@
 +++
 id = "trailchart-0023"
 title = "The default project is called main"
-state = "idle"
+state = "done"
+owner = "hermes"
+attempts = 1
 created = "2026-12-15T20:28:44Z"
 +++
 

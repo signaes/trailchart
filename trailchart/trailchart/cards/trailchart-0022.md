@@ -1,7 +1,9 @@
 +++
 id = "trailchart-0022"
 title = "init starts the board in an empty repository"
-state = "idle"
+state = "done"
+owner = "hermes"
+attempts = 1
 created = "2026-12-15T20:25:37Z"
 +++
 
