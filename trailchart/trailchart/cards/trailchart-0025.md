@@ -1,7 +1,9 @@
 +++
 id = "trailchart-0025"
 title = "check refuses a board that still calls its project default"
-state = "idle"
+state = "done"
+owner = "hermes"
+attempts = 1
 created = "2026-12-15T20:35:09Z"
 +++
 
