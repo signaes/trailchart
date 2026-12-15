@@ -673,10 +673,8 @@ fn the_copy_verbs_refuse_or_no_op_on_the_default_source() {
 fn bare_repo() -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let unique = NEXT.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
-        "trailchart-init-{}-{unique}",
-        std::process::id()
-    ));
+    let root =
+        std::env::temp_dir().join(format!("trailchart-init-{}-{unique}", std::process::id()));
     std::fs::create_dir_all(root.join("home")).unwrap();
     root
 }
