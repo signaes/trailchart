@@ -1,0 +1,8 @@
++++
+id = "trailchart-0024"
+title = "The e2e suite stopped being evidence"
+state = "idle"
+created = "2026-12-15T20:35:09Z"
++++
+
+e2e.sh is red, and it has been red for longer than anyone noticed: trailchart-0017 changed who may create a project, the assertions that encoded the old rule were never touched, and the suite went from proof to noise without a single test being deleted. The failure is a chain, not a point. First, an unbound agent token creating a project now succeeds where the script expected exit 7. Second, the very next check used the slug that line had just created, so it stopped being an unknown project. Third, --project default export expects exit 4 and gets 0, because the default project is called main now. Each edit exposes the next one, which is the signature of a suite written against a codebase instead of against behaviour. The work is not to make it green: it is to read the script as a list of claims about the product and decide, one at a time, whether each claim is still true, then write the ones that are not. The rule that follows is cheaper than the fix: a behaviour change and the assertions that encode it land in the same commit, and CI runs the suite so a change that skips them is red before it is merged. Acceptance: every scenario reviewed and re-stated in terms of behaviour, not of the slug that happens to exist three lines earlier; no assertion depending on state another assertion created, except where the dependency is the point and says so; the suite green and run in CI on every push; and the scenarios that caught real bugs kept, because those are the ones worth the minute they cost.
