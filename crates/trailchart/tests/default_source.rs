@@ -668,3 +668,56 @@ fn the_copy_verbs_refuse_or_no_op_on_the_default_source() {
     assert_eq!(value["sent"], 0);
     assert_eq!(value["settled"], 0);
 }
+
+/// A repository that has never held a board, so `init` has something to do.
+fn bare_repo() -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let unique = NEXT.fetch_add(1, Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!(
+        "trailchart-init-{}-{unique}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(root.join("home")).unwrap();
+    root
+}
+
+#[test]
+fn init_starts_the_board_where_there_was_none_and_says_so_the_second_time() {
+    let root = bare_repo();
+    let first = tt(&root, &["init"]);
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    assert!(root.join("trailchart/main/board.toml").is_file());
+    assert!(root.join("trailchart/main/cards").is_dir());
+    assert!(String::from_utf8_lossy(&first.stdout).contains("trailchart/main/"));
+
+    let second = tt(&root, &["init"]);
+    assert!(second.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&second.stdout).trim(),
+        "trailchart/main/ is already a board"
+    );
+    // Idempotent means the second run left nothing new behind.
+    assert!(
+        root.join("trailchart/main/cards")
+            .read_dir()
+            .unwrap()
+            .next()
+            .is_none()
+    );
+}
+
+#[test]
+fn init_starts_the_project_it_was_named() {
+    let root = bare_repo();
+    let out = tt(&root, &["--project", "ferry", "init"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(root.join("trailchart/ferry/board.toml").is_file());
+}

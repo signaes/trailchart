@@ -19,7 +19,7 @@ use clap::Parser;
 use serde::Serialize;
 use serde_json::json;
 
-use crate::protocol::CardView;
+use crate::protocol::{BoardFile, CardView};
 use crate::state::{
     Actor, BlockedOn, CardEvent, CardId, CardState, Command, Decision, EventKind, Intent, reconcile,
 };
@@ -185,6 +185,47 @@ fn snapshot(view: &CardView) -> Result<crate::state::Snapshot, CliError> {
     })
 }
 
+/// Create `trailchart/<slug>/` in the working directory, once.
+///
+/// The title is the slug with its first letter raised, because a manifest needs one and
+/// `main` reads better as `Main` in `tt project ls`. Idempotent by design: `init` is a
+/// thing people type twice, and the second time is not an error.
+fn init_board(project: Option<&str>, json: bool) -> Result<(), CliError> {
+    let slug = project.unwrap_or(crate::store::DEFAULT_PROJECT);
+    let dir = Path::new("trailchart").join(slug);
+    let manifest = dir.join("board.toml");
+    if manifest.is_file() {
+        if json {
+            println!("{}", json!({ "project": slug, "created": false }));
+        } else {
+            println!("trailchart/{slug}/ is already a board");
+        }
+        return Ok(());
+    }
+    std::fs::create_dir_all(dir.join("cards"))
+        .map_err(|e| CliError::Invalid(format!("could not create {}: {e}", dir.display())))?;
+    let mut chars = slug.chars();
+    let title = match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => return Err(CliError::Invalid("a project needs a name".to_owned())),
+    };
+    let board = BoardFile::new(slug, &title);
+    let rendered = board
+        .render()
+        .map_err(|e| CliError::Invalid(format!("could not write {}: {e}", manifest.display())))?;
+    std::fs::write(&manifest, rendered)
+        .map_err(|e| CliError::Invalid(format!("could not write {}: {e}", manifest.display())))?;
+    if json {
+        println!(
+            "{}",
+            json!({ "project": slug, "created": true, "path": dir.display().to_string() })
+        );
+    } else {
+        println!("board at {}/ (board.toml + cards/)", dir.display());
+    }
+    Ok(())
+}
+
 fn require_repo(repo: &repo::Repo) -> Result<(), CliError> {
     if repo.exists() {
         Ok(())
@@ -294,6 +335,13 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         print!("{}", man::render(section.as_deref())?);
         return Ok(());
     }
+    // `init` is the one verb whose job is to create what every other verb requires, so
+    // it is answered before a backend is opened: `Files::open` refuses a working
+    // directory with no board and a project filter that names nothing, which are
+    // exactly the two conditions `init` exists to fix.
+    if matches!(cli.cmd, Cmd::Init) && cli.db.is_none() && cli.server.is_none() {
+        return init_board(cli.project.as_deref(), cli.json);
+    }
     let json = cli.json;
     let db = cli.db.clone().unwrap_or_else(util::default_db_path);
     // The source is resolved once, by `choose`: an explicit `--source` decides
@@ -322,13 +370,8 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         // Answered before a backend existed; unreachable here by construction.
         Cmd::Man { .. } => {}
 
+        // File mode returned before any backend was opened; here a database was asked for.
         Cmd::Init => {
-            if backend.is_file_board() {
-                return Err(CliError::Rejected(
-                    "file mode has no database: trailchart/<project>/ is already the board, so there is nothing to create; pass --db <path> to make one"
-                        .to_owned(),
-                ));
-            }
             Store::open(&db)?;
             if json {
                 println!("{}", json!({ "db": db.display().to_string() }));
