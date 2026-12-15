@@ -194,7 +194,8 @@ cp "$work/repo/trailchart/e2e/cards/e2e-0001.md" "$work/repo/trailchart/e2e/card
 expect_exit 4 "$bin/tt" check --dir "$work/repo"
 rm "$work/repo/trailchart/e2e/cards/e2e-0002.md"
 # Cards with legacy ids cannot be filed: the number is part of the identity.
-expect_exit 4 "$bin/tt" --project default export --dir "$work/legacy"
+# The card `lease-card` has no numbered id, and the number is part of the identity.
+expect_exit 4 "$bin/tt" --project main export --dir "$work/legacy"
 # No trailchart/ anywhere: say so instead of inventing one.
 expect_exit 1 "$bin/tt" check --dir "$work/empty"
 
