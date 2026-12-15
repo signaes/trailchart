@@ -719,3 +719,23 @@ fn init_starts_the_project_it_was_named() {
     );
     assert!(root.join("trailchart/ferry/board.toml").is_file());
 }
+
+#[test]
+fn check_names_the_retired_default_directory_instead_of_adopting_it() {
+    let root = bare_repo();
+    let stale = root.join("trailchart/default");
+    std::fs::create_dir_all(stale.join("cards")).unwrap();
+    std::fs::write(
+        stale.join("board.toml"),
+        BoardFile::new("default", "Default").render().unwrap(),
+    )
+    .unwrap();
+
+    let out = tt(&root, &["check"]);
+    assert_eq!(out.status.code(), Some(4), "a retired name is a rejection");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        said.contains("git mv trailchart/default trailchart/main"),
+        "the message must carry the command: {said}"
+    );
+}
