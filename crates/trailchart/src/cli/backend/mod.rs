@@ -3,10 +3,12 @@
 
 mod files;
 mod local;
+#[cfg(feature = "remote")]
 mod remote;
 
 pub use files::Files;
 pub use local::Local;
+#[cfg(feature = "remote")]
 pub use remote::Remote;
 
 use std::path::Path;

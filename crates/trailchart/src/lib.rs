@@ -15,6 +15,7 @@
 
 pub mod cli;
 pub mod protocol;
+#[cfg(feature = "server")]
 pub mod server;
 pub mod state;
 pub mod store;

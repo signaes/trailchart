@@ -1,5 +1,7 @@
 //! API tests: auth, the full lifecycle over HTTP, conflicts and idempotency.
 
+#![cfg(feature = "server")]
+
 use axum::{
     Router,
     body::Body,

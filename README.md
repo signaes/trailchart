@@ -160,8 +160,14 @@ sequenceDiagram
 ## Install
 
 ```sh
-cargo install trailchart          # the released crate: `tt` and `trailchart`
+cargo install trailchart                     # `tt`, files in git: no listener, no daemon
+cargo install trailchart --features server   # adds `trailchartd` for the host that serves a board
 ```
+
+The server is a feature, off by default: one operator runs a daemon, every agent runs a
+CLI, and the CLI should not carry a web server it will never bind. `--features server`
+also gets you the HTTP API; a build without it still understands `--server` far enough to
+say what is missing rather than quietly writing files.
 
 From a checkout, the same binaries without the registry:
 

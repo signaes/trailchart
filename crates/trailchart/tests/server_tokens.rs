@@ -1,5 +1,7 @@
 //! A token bound to a project, and revoking exactly one token over HTTP.
 
+#![cfg(feature = "server")]
+
 use axum::{
     Router,
     body::Body,

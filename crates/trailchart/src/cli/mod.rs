@@ -25,7 +25,9 @@ use crate::state::{
 };
 use crate::store::{Scope, Store};
 use args::{BlockReason, Cli, Cmd, ProjectCmd, ScopeChoice, Source, TokenCmd};
-use backend::{Backend, Files, Local, Remote, TokenTarget};
+#[cfg(feature = "remote")]
+use backend::Remote;
+use backend::{Backend, Files, Local, TokenTarget};
 use error::CliError;
 
 /// Turn a card as the board knows it into a card file.
@@ -226,6 +228,29 @@ fn init_board(project: Option<&str>, json: bool) -> Result<(), CliError> {
     Ok(())
 }
 
+/// The client half, compiled only when the feature is on.
+///
+/// A build without it still understands `--server` far enough to say what is missing: a
+/// silent fallback to the files would write a board nobody asked for, in a directory the
+/// caller thought was a cache.
+#[cfg(feature = "remote")]
+fn remote_backend(base: String, cli: &Cli) -> Result<Box<dyn Backend>, CliError> {
+    let token = cli
+        .token
+        .clone()
+        .filter(|token| !token.trim().is_empty())
+        .ok_or_else(|| CliError::Invalid("server mode needs --token or TT_TOKEN".to_owned()))?;
+    Ok(Box::new(Remote::new(base, token, cli.project.clone())?))
+}
+
+#[cfg(not(feature = "remote"))]
+fn remote_backend(base: String, _cli: &Cli) -> Result<Box<dyn Backend>, CliError> {
+    Err(CliError::Invalid(format!(
+        "this build has no HTTP client: rebuild with --features remote to talk to {base}, \
+         or drop --server to work on the files"
+    )))
+}
+
 fn require_repo(repo: &repo::Repo) -> Result<(), CliError> {
     if repo.exists() {
         Ok(())
@@ -351,16 +376,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         match choose(cli.source, cli.db.as_deref(), cli.server.as_deref())? {
             Choice::Files => Box::new(Files::open(cli.project.clone())?),
             Choice::Database => Box::new(Local::open(db.clone(), cli.project.clone())?),
-            Choice::Remote(base) => {
-                let token = cli
-                    .token
-                    .clone()
-                    .filter(|token| !token.trim().is_empty())
-                    .ok_or_else(|| {
-                        CliError::Invalid("server mode needs --token or TT_TOKEN".to_owned())
-                    })?;
-                Box::new(Remote::new(base, token, cli.project.clone())?)
-            }
+            Choice::Remote(base) => remote_backend(base, &cli)?,
         };
     let now = util::now();
     // A caller may pin the idempotency key; otherwise every invocation gets one.
