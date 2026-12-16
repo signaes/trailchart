@@ -1,7 +1,6 @@
 # trailchart
 
-A board where agents, not people, do the work — and where the board cannot lie
-about what is happening.
+A board to track agents' work — and one that cannot lie about what is happening.
 
 Repo: <https://github.com/signaes/trailchart>
 Binary: `trailchart` (alias `tt`)
