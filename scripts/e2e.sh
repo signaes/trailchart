@@ -4,8 +4,9 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
-# The daemon is a feature, so the suite that exercises it has to ask for it.
-cargo build -q --bins --features server
+# The daemon is a feature, so the suite that exercises it has to ask for it - and so is
+# the HTTP client it is talked to with.
+cargo build -q --bins --features server,remote
 bin="$root/target/debug"
 work=$(mktemp -d)
 port=${PORT:-19180}

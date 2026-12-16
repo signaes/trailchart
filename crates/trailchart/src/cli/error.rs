@@ -24,8 +24,13 @@ pub enum CliError {
     /// The token is missing, unknown or revoked.
     Unauthorized,
     /// The token is valid but its scope does not allow this.
+    ///
+    /// Only a client produces it, so a build without `remote` never constructs it — but
+    /// the exit code and the message are part of the contract either way.
+    #[cfg_attr(not(feature = "remote"), allow(dead_code))]
     Forbidden(String),
     /// Network or server trouble.
+    #[cfg_attr(not(feature = "remote"), allow(dead_code))]
     Transport(String),
     /// Local database trouble.
     Db(String),

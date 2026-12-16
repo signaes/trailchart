@@ -160,8 +160,9 @@ sequenceDiagram
 ## Install
 
 ```sh
-cargo install trailchart                     # `tt`, files in git: no listener, no daemon
-cargo install trailchart --features server   # adds `trailchartd` for the host that serves a board
+cargo install trailchart                     # files in git: no listener, no HTTP client
+cargo install trailchart --features remote   # + talk to a server someone else runs
+cargo install trailchart --features server   # + `trailchartd`, for the host that serves a board
 ```
 
 The server is a feature, off by default: one operator runs a daemon, every agent runs a

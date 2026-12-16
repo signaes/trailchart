@@ -29,7 +29,7 @@ path = "src/bin/trailchartd.rs"
 required-features = ["server"]
 
 [features]
-default = ["remote"]
+default = []
 # The daemon: axum, tower and the runtime under them. One operator runs a server; every
 # agent runs the CLI, and the CLI should not pay for a listener it will never bind.
 server = ["dep:axum", "dep:tower-http", "dep:tokio", "dep:tracing", "dep:tracing-subscriber"]
