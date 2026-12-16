@@ -28,6 +28,11 @@ name = "trailchartd"
 path = "src/bin/trailchartd.rs"
 required-features = ["server"]
 
+# docs.rs builds with the default features, which are none. Without this the published
+# documentation would describe a crate that has no server.
+[package.metadata.docs.rs]
+all-features = true
+
 [features]
 default = []
 # The daemon: axum, tower and the runtime under them. One operator runs a server; every
