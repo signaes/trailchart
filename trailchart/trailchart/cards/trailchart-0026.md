@@ -1,7 +1,9 @@
 +++
 id = "trailchart-0026"
 title = "The server is a feature, not a default"
-state = "idle"
+state = "done"
+owner = "hermes"
+attempts = 1
 created = "2026-12-16T22:44:43Z"
 +++
 
