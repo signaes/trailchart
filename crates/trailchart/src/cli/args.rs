@@ -291,6 +291,27 @@ pub enum Cmd {
         version: Option<u64>,
     },
 
+    /// Review a done card: annotate it with evidence, or reject it back to work.
+    Review {
+        /// Card id.
+        id: String,
+        /// Agent reviewing it. Must not be the card's owner.
+        #[arg(long = "as", env = "TT_AGENT", value_name = "AGENT")]
+        agent: String,
+        /// What was run, what was read, and what was not checked. Mandatory unless --reject.
+        #[arg(long, conflicts_with = "reject")]
+        evidence: Option<String>,
+        /// Reject the work instead of approving it: returns the card to in_progress.
+        #[arg(long)]
+        reject: bool,
+        /// Why the work is rejected. Mandatory with --reject.
+        #[arg(long)]
+        reason: Option<String>,
+        /// Version you believe the card has.
+        #[arg(long)]
+        version: Option<u64>,
+    },
+
     /// Accept finished work. Human only.
     Verify {
         /// Card id.

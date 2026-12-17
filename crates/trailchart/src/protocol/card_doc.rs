@@ -63,6 +63,18 @@ pub struct CardMeta {
     /// When a human accepted it, as of the last `tt pull`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verified_at: Option<String>,
+    /// Agent that reviewed the finished work; a review is an annotation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewed_by: Option<String>,
+    /// When the review was recorded, `YYYY-MM-DDTHH:MM:SSZ`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewed_at: Option<String>,
+    /// Card version the reviewer read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewed_version: Option<u64>,
+    /// What the reviewer ran, read and did not check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<String>,
     /// Creation time, `YYYY-MM-DDTHH:MM:SSZ`.
     pub created: String,
 }
@@ -152,6 +164,20 @@ impl CardDoc {
         if meta.verified_at.is_some() && meta.state != CardState::Done {
             problems.push("verified_at is set but the card is not done".to_owned());
         }
+        let review_fields = [
+            meta.reviewed_by.is_some(),
+            meta.reviewed_at.is_some(),
+            meta.reviewed_version.is_some(),
+            meta.evidence.is_some(),
+        ];
+        if review_fields.iter().any(|set| *set) && meta.state != CardState::Done {
+            problems.push("review fields are set but the card is not done".to_owned());
+        }
+        if review_fields.iter().any(|set| *set) && !review_fields.iter().all(|set| *set) {
+            problems.push(
+                "a review needs reviewed_by, reviewed_at, reviewed_version and evidence".to_owned(),
+            );
+        }
         // Acceptance is a later fact than creation: a file where it is not is a
         // merge artefact or a hand edit, and either way the two instants
         // contradict each other. Unparseable instants are reported below, once,
@@ -170,6 +196,7 @@ impl CardDoc {
             Some(&meta.created),
             meta.claimed_at.as_ref(),
             meta.verified_at.as_ref(),
+            meta.reviewed_at.as_ref(),
         ]
         .into_iter()
         .flatten()

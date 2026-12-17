@@ -43,6 +43,10 @@ fn fixture(state: CardState) -> CardDoc {
         blocked_reason: None,
         depends_on: Vec::new(),
         verified_at: None,
+        reviewed_by: None,
+        reviewed_at: None,
+        reviewed_version: None,
+        evidence: None,
         created: format_stamp(NOW - 60),
     };
     match state {

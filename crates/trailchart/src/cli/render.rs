@@ -21,6 +21,16 @@ pub fn card(view: &CardView, now: i64) -> String {
         let _ = writeln!(out, "body    {body}");
     }
     let _ = writeln!(out, "owner   {}", view.owner.as_deref().unwrap_or("-"));
+    if let Some(by) = &view.reviewed_by
+        && view.is_review_current()
+    {
+        let _ = writeln!(
+            out,
+            "review  {by} v{}  {}",
+            view.reviewed_version.unwrap_or_default(),
+            view.evidence.as_deref().unwrap_or("-")
+        );
+    }
     let _ = writeln!(
         out,
         "attempts {}  reopens {}  age {}",
@@ -259,6 +269,10 @@ fn status_note(view: &CardView) -> Option<String> {
         });
     }
     if view.state == "done" && view.verified_at.is_none() {
+        if view.is_review_current() {
+            let by = view.reviewed_by.as_deref().unwrap_or("-");
+            return Some(format!("reviewed by {by}; awaiting verification"));
+        }
         return Some("awaiting verification".to_owned());
     }
     None

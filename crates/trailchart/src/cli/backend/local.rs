@@ -94,6 +94,32 @@ impl Backend for Local {
         Ok(self.store.settle(self.project.as_deref(), self.now)?)
     }
 
+    fn review(
+        &mut self,
+        reviewer: &crate::state::AgentId,
+        id: &str,
+        expected_version: u64,
+        evidence: &str,
+        event_id: &str,
+    ) -> Result<Outcome, CliError> {
+        Ok(self
+            .store
+            .review(id, reviewer, expected_version, evidence, event_id, self.now)?)
+    }
+
+    fn reject_review(
+        &mut self,
+        reviewer: &crate::state::AgentId,
+        id: &str,
+        expected_version: u64,
+        reason: &str,
+        event_id: &str,
+    ) -> Result<Outcome, CliError> {
+        Ok(self
+            .store
+            .reject_review(id, reviewer, expected_version, reason, event_id, self.now)?)
+    }
+
     fn events(
         &mut self,
         card: Option<&str>,

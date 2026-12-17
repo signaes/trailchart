@@ -13,7 +13,7 @@ pub use remote::Remote;
 
 use std::path::Path;
 
-use crate::state::{Actor, CardEvent, Command};
+use crate::state::{Actor, AgentId, CardEvent, Command};
 use crate::store::{Board, CardView, Outcome, Project, Scope, TokenRow};
 use serde::Serialize;
 
@@ -93,6 +93,26 @@ pub trait Backend {
 
     /// Reclaim lapsed leases.
     fn settle(&mut self) -> Result<Vec<CardEvent>, CliError>;
+
+    /// Record a review annotation on a done card.
+    fn review(
+        &mut self,
+        reviewer: &AgentId,
+        id: &str,
+        expected_version: u64,
+        evidence: &str,
+        event_id: &str,
+    ) -> Result<Outcome, CliError>;
+
+    /// Reject a done card back to in_progress with the reviewer's reason.
+    fn reject_review(
+        &mut self,
+        reviewer: &AgentId,
+        id: &str,
+        expected_version: u64,
+        reason: &str,
+        event_id: &str,
+    ) -> Result<Outcome, CliError>;
 
     /// Recent events.
     fn events(

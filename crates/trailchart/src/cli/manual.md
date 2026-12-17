@@ -47,6 +47,14 @@ card, then finish it.
 human accepted it. Only `verify` sets it (or `human-done`, when the human did
 the work). Report finished work as finished, never as accepted.
 
+A review is an annotation on a `done` card, not a fifth state. `review <id>
+--as <agent> --evidence "<what was run; what was read; what was not checked>"`
+records who read the card, when, and which version; the card stays `done` and
+its version does not move. The reviewer must not be the card's owner, and any
+later transition voids the review. `review --reject --reason <why>` is a real
+transition: it sends the card back to `in_progress` with that reason recorded
+on a `reopened` event.
+
 ## verbs
 
 These flags work on every verb: `--source files|db`, `--db <path>`,
@@ -88,6 +96,7 @@ prove you acted on what you read.
 | `unblock <id>` | `--as` `--version` | Clear the block; the card is `idle` again. |
 | `done <id>` | `--as` `--reason` `--version` | Finish; it now awaits verification. |
 | `reopen <id>` | `--as` `--reason` `--version` | Reject finished work; `reopens` +1. |
+| `review <id>` | `--as` `--evidence` `--reject` `--reason` `--version` | Annotate a done card with review evidence, or reject it to `in_progress`. |
 | `verify <id>` | `--version` | Accept finished work. Human only. |
 | `force-release <id>` | `--reason` | Override a live claim. Human only. |
 | `human-done <id>` | `--reason` `--version` | Work done by hand; accept it too. Human only. |
@@ -108,8 +117,10 @@ Defaults and traps:
   only: a database expires a lease on its own. It claims nothing, so it is not
   combined with `--as`; run `tt take --as <agent>` after it. `--reason` is only
   meaningful with it.
-- `--reason` is mandatory on `block`, `reopen` and `force-release`, and refused
-  when empty; whitespace counts as empty. Elsewhere it is optional but recorded.
+- `--reason` is mandatory on `block`, `reopen`, `force-release` and
+  `review --reject`, and refused when empty; whitespace counts as empty.
+  `--evidence` is mandatory on `review` unless `--reject` is given. Elsewhere a
+  reason is optional but recorded.
 - `--on` is `human`, `dependency` or `self`. `--depends-on` is required exactly
   with `dependency`, and refused with the other two.
 - `--limit` defaults to 50; `0` means every record.
@@ -225,7 +236,9 @@ actor, the time the card spent in the state it left, and the reason.
 - Creation is a recorded event: kind `created`, version 0, actor = the identity
   that asked (the token, over a server; `system` on a local board). On a board
   migrated from an older schema the row is synthesized at read time, with actor
-  `-` and no `#seq`.
+  `-` and no `#seq`. A review annotation is a recorded event too: kind
+  `reviewed`, the card's version unchanged, with the evidence as its reason; a
+  rejection records `reopened` with the reviewer's reason.
 - `--since` accepts `30m`, `12h`, `7d`, `2026-12-01` (midnight UTC) or a full
   instant `2026-12-01T10:00:00Z`. Anything else is exit 1.
 - `--actor` is `human`, `system` or `agent:<name>`.
@@ -329,8 +342,8 @@ checkout. A verb that has no meaning without a second side refuses instead of
 pretending, and the refusal names the mode.
 
 - The same verbs work: `claim`, `release`, `done`, `reopen`, `block`, `unblock`,
-  `verify`, `human-done`, `take`, `list`, `status`, `show`, `new` and `log`.
-  `project new` and `project ls` create and list directories.
+  `verify`, `human-done`, `review`, `take`, `list`, `status`, `show`, `new` and
+  `log`. `project new` and `project ls` create and list directories.
 - Every write is a read-modify-write of one card file under an exclusive
   `flock` on `trailchart/<project>/.lock`, so two processes on one machine cannot
   interleave. The lock does not reach another machine: an edit made elsewhere is
@@ -382,7 +395,8 @@ refuses to run (exit 1); a token that is unknown or revoked gets exit 6.
   `new` in files mode); a project-bound token is refused, exit 7.
 - An agent token is one agent. It cannot verify, force-release or administer
   tokens; the refusal is exit 7, not exit 4, because the verb exists and you are
-  not allowed to run it.
+  not allowed to run it. An agent token may `review` a done card; a human token
+  accepts work with `verify` instead.
 - An agent token minted with `--project <slug>` is bound to that project: another
   project's card is refused on read and on write, exit 7, naming both projects.
   Mint without `--project` and it spans the board.

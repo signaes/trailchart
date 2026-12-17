@@ -114,6 +114,10 @@ pub enum Invariant {
     DependencyMismatch,
     /// Verified while not `done`.
     VerifiedOutsideDone,
+    /// A review annotation on a card that is not `done`.
+    ReviewOutsideDone,
+    /// Some review fields set without the rest: a half-written annotation.
+    ReviewIncomplete,
     /// Versions start at 1 and only move forward.
     VersionZero,
     /// `updated_at` before `created_at`.
@@ -133,6 +137,8 @@ impl fmt::Display for Invariant {
                 "depends_on must be set exactly when blocked_on is dependency"
             }
             Self::VerifiedOutsideDone => "verified_at set on a card that is not done",
+            Self::ReviewOutsideDone => "review annotation on a card that is not done",
+            Self::ReviewIncomplete => "review annotation is missing one of its fields",
             Self::VersionZero => "card version must start at 1",
             Self::TimeTravel => "updated_at is before created_at",
         };
@@ -167,6 +173,14 @@ pub struct Card {
     pub version: u64,
     /// Set when a human accepted the finished work.
     pub verified_at: Option<Timestamp>,
+    /// Agent that reviewed the finished work. An annotation, not a transition.
+    pub reviewed_by: Option<AgentId>,
+    /// When the review was recorded.
+    pub reviewed_at: Option<Timestamp>,
+    /// Card version the reviewer read; a later transition makes it stale.
+    pub reviewed_version: Option<u64>,
+    /// What the reviewer ran, read and did not check.
+    pub evidence: Option<String>,
     /// Creation time.
     pub created_at: Timestamp,
     /// Last accepted transition.
@@ -188,6 +202,10 @@ impl Card {
             reopens: 0,
             version: 1,
             verified_at: None,
+            reviewed_by: None,
+            reviewed_at: None,
+            reviewed_version: None,
+            evidence: None,
             created_at: now,
             updated_at: now,
         }
@@ -234,7 +252,31 @@ impl Card {
         if self.verified_at.is_some() && self.state != CardState::Done {
             return Err(Invariant::VerifiedOutsideDone);
         }
+        let review_fields = [
+            self.reviewed_by.is_some(),
+            self.reviewed_at.is_some(),
+            self.reviewed_version.is_some(),
+            self.evidence.is_some(),
+        ];
+        if review_fields.iter().any(|set| *set) && self.state != CardState::Done {
+            return Err(Invariant::ReviewOutsideDone);
+        }
+        if review_fields.iter().any(|set| *set) && !review_fields.iter().all(|set| *set) {
+            return Err(Invariant::ReviewIncomplete);
+        }
         Ok(())
+    }
+
+    /// True when the review annotation still describes the current version.
+    ///
+    /// A review does not bump `version` or `updated_at`; a transition does and
+    /// also clears the annotation. The predicate is one query so callers cannot
+    /// forget half the rule: the version matches and the annotation is not older
+    /// than the last transition (equal is allowed because both are unix seconds).
+    pub fn review_is_current(&self) -> bool {
+        self.reviewed_by.is_some()
+            && self.reviewed_version == Some(self.version)
+            && self.reviewed_at.is_some_and(|at| at >= self.updated_at)
     }
 
     /// True when the card looks abandoned: claimed, but the lease has lapsed.

@@ -117,6 +117,89 @@ pub(super) fn apply(
     })
 }
 
+/// Record a review annotation on a done card file.
+pub(super) fn review(
+    files: &Files,
+    reviewer: &crate::state::AgentId,
+    id: &str,
+    expected_version: u64,
+    evidence: &str,
+) -> Result<Outcome, CliError> {
+    if expected_version != 1 {
+        return Err(CliError::Rejected(format!(
+            "file mode keeps no version: a card file has none to check, so leave --version out and act on what `tt show` printed ('{id}')"
+        )));
+    }
+    if evidence.trim().is_empty() {
+        return Err(CliError::Invalid(
+            "review requires a non-empty --evidence (what was run, what was read, what was not checked)"
+                .to_owned(),
+        ));
+    }
+    let slug = card::project_of(id)
+        .filter(|slug| files.in_scope(slug))
+        .ok_or_else(|| CliError::NotFound(format!("no card '{id}'")))?;
+    let project = files.repo.load(slug)?;
+    let _lock = locked(&project)?;
+    let project = files.repo.load(slug)?;
+    let Some(doc) = project.cards.iter().find(|doc| doc.meta.id == id) else {
+        return Err(CliError::NotFound(format!("no card '{id}'")));
+    };
+    let current = card::to_card(doc, files.now)?;
+    let (next_card, event) =
+        crate::state::approve_review(&current, reviewer, expected_version, evidence, files.now)
+            .map_err(CliError::from)?;
+    let mut next = doc.clone();
+    card::absorb(&mut next, &next_card, files.now);
+    project.write_card(&next)?;
+    Ok(Outcome {
+        card: card::to_view(&next, &next_card, slug),
+        event,
+        replayed: false,
+    })
+}
+
+/// Reject a done card file back to `in_progress`.
+pub(super) fn reject_review(
+    files: &Files,
+    reviewer: &crate::state::AgentId,
+    id: &str,
+    expected_version: u64,
+    reason: &str,
+) -> Result<Outcome, CliError> {
+    if expected_version != 1 {
+        return Err(CliError::Rejected(format!(
+            "file mode keeps no version: a card file has none to check, so leave --version out and act on what `tt show` printed ('{id}')"
+        )));
+    }
+    if reason.trim().is_empty() {
+        return Err(CliError::Invalid(
+            "review --reject requires a non-empty --reason".to_owned(),
+        ));
+    }
+    let slug = card::project_of(id)
+        .filter(|slug| files.in_scope(slug))
+        .ok_or_else(|| CliError::NotFound(format!("no card '{id}'")))?;
+    let project = files.repo.load(slug)?;
+    let _lock = locked(&project)?;
+    let project = files.repo.load(slug)?;
+    let Some(doc) = project.cards.iter().find(|doc| doc.meta.id == id) else {
+        return Err(CliError::NotFound(format!("no card '{id}'")));
+    };
+    let current = card::to_card(doc, files.now)?;
+    let transition =
+        crate::state::reject_review(&current, reviewer, expected_version, reason, files.now)
+            .map_err(CliError::from)?;
+    let mut next = doc.clone();
+    card::absorb(&mut next, &transition.card, files.now);
+    project.write_card(&next)?;
+    Ok(Outcome {
+        card: card::to_view(&next, &transition.card, slug),
+        event: transition.event,
+        replayed: false,
+    })
+}
+
 fn locked(project: &repo::ProjectDir) -> Result<lock::Lock, CliError> {
     let path = project.dir.join(".lock");
     lock::take(&path).map_err(|err| CliError::Db(format!("cannot lock {}: {err}", path.display())))
@@ -135,6 +218,10 @@ fn fresh(id: &str, title: &str, body: Option<&str>, now: i64) -> CardDoc {
             blocked_reason: None,
             depends_on: Vec::new(),
             verified_at: None,
+            reviewed_by: None,
+            reviewed_at: None,
+            reviewed_version: None,
+            evidence: None,
             created: format_stamp(now),
         },
         body: body.unwrap_or_default().to_owned(),

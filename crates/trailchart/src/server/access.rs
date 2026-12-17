@@ -4,9 +4,23 @@
 //! — but it has to hold on every write and on the cheap reads, and a refusal has
 //! to name both projects so the caller can see what it hit.
 
-use crate::store::{CardView, TokenIdentity};
+use crate::store::{CardView, Scope, TokenIdentity};
 
 use crate::server::error::ApiError;
+
+/// Review is an agent verb: the human's acceptance is `verify`, not a review.
+///
+/// Agents are refused `verify` by the handler's human-only gate; this is the
+/// mirror rule for the review endpoint, naming the verb that belongs to a human.
+pub fn require_may_review(identity: &TokenIdentity) -> Result<(), ApiError> {
+    if identity.scope == Scope::Agent {
+        Ok(())
+    } else {
+        Err(ApiError::Forbidden(
+            "review is an agent verb; a human accepts finished work with `verify`".to_owned(),
+        ))
+    }
+}
 
 /// Refuse a card that lives in another project than the token's.
 pub fn check_card(identity: &TokenIdentity, card: &CardView) -> Result<(), ApiError> {
@@ -85,6 +99,10 @@ mod tests {
             reopens: 0,
             version: 1,
             verified_at: None,
+            reviewed_by: None,
+            reviewed_at: None,
+            reviewed_version: None,
+            evidence: None,
             created_at: 0,
             updated_at: 0,
         }

@@ -1,7 +1,7 @@
 //! The multi-machine backend: everything goes through the HTTP API.
 
-use crate::protocol::{CommandRequest, CreateCard};
-use crate::state::{Actor, CardEvent, Command};
+use crate::protocol::{CommandRequest, CreateCard, ReviewRequest};
+use crate::state::{Actor, AgentId, CardEvent, Command};
 use crate::store::{Board, CardView, Outcome, Project, Scope, TokenRow};
 use serde_json::{Value, json};
 
@@ -88,6 +88,19 @@ impl Remote {
     fn read<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, CliError> {
         serde_json::from_value(value)
             .map_err(|e| CliError::Transport(format!("unexpected response shape: {e}")))
+    }
+
+    fn post_review(
+        &self,
+        reviewer: &AgentId,
+        id: &str,
+        request: ReviewRequest,
+    ) -> Result<Outcome, CliError> {
+        let body = serde_json::to_value(&request)
+            .map_err(|e| CliError::Transport(format!("could not encode the review: {e}")))?;
+        let path = format!("/api/v1/cards/{id}/review");
+        let actor = Actor::Agent(reviewer.clone());
+        Self::read(self.send_as("POST", &path, Some(body), Some(&actor))?)
     }
 }
 
@@ -212,6 +225,42 @@ impl Backend for Remote {
 
     fn settle(&mut self) -> Result<Vec<CardEvent>, CliError> {
         Self::read(self.send("POST", &self.query("/api/v1/settle"), None)?)
+    }
+
+    fn review(
+        &mut self,
+        reviewer: &AgentId,
+        id: &str,
+        expected_version: u64,
+        evidence: &str,
+        event_id: &str,
+    ) -> Result<Outcome, CliError> {
+        let request = ReviewRequest {
+            expected_version,
+            evidence: Some(evidence.to_owned()),
+            reject: false,
+            reason: None,
+            event_id: event_id.to_owned(),
+        };
+        self.post_review(reviewer, id, request)
+    }
+
+    fn reject_review(
+        &mut self,
+        reviewer: &AgentId,
+        id: &str,
+        expected_version: u64,
+        reason: &str,
+        event_id: &str,
+    ) -> Result<Outcome, CliError> {
+        let request = ReviewRequest {
+            expected_version,
+            evidence: None,
+            reject: true,
+            reason: Some(reason.to_owned()),
+            event_id: event_id.to_owned(),
+        };
+        self.post_review(reviewer, id, request)
     }
 
     fn events(

@@ -277,6 +277,10 @@ pub fn absorb(doc: &mut CardDoc, view: &CardView) -> bool {
     doc.meta.blocked_on = view.blocked_on.clone();
     doc.meta.blocked_reason = view.blocked_reason.clone();
     doc.meta.verified_at = view.verified_at.map(format_stamp);
+    doc.meta.reviewed_by = view.reviewed_by.clone();
+    doc.meta.reviewed_at = view.reviewed_at.map(format_stamp);
+    doc.meta.reviewed_version = view.reviewed_version;
+    doc.meta.evidence = view.evidence.clone();
     doc.meta.clone() != before
 }
 

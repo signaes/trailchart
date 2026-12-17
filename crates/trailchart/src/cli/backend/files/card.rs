@@ -66,6 +66,17 @@ pub fn to_card(doc: &CardDoc, now: i64) -> Result<Card, CliError> {
         .as_deref()
         .map(|raw| stamp(raw, &meta.id))
         .transpose()?;
+    let reviewed_by = meta
+        .reviewed_by
+        .as_ref()
+        .map(|name| AgentId::parse(name.clone()))
+        .transpose()
+        .map_err(|e| reject(e.to_string()))?;
+    let reviewed_at = meta
+        .reviewed_at
+        .as_deref()
+        .map(|raw| stamp(raw, &meta.id))
+        .transpose()?;
     let lease_expires_at =
         (meta.state == CardState::InProgress).then_some(now.saturating_add(SYNTHETIC_LEASE));
     let card = Card {
@@ -83,6 +94,10 @@ pub fn to_card(doc: &CardDoc, now: i64) -> Result<Card, CliError> {
         // caller's `--version` is refused before it ever gets here.
         version: 1,
         verified_at,
+        reviewed_by,
+        reviewed_at,
+        reviewed_version: meta.reviewed_version,
+        evidence: meta.evidence.clone(),
         created_at,
         // The claim instant is the most recent thing a card file records.
         updated_at: claimed_at.unwrap_or(created_at).max(created_at),
@@ -136,6 +151,10 @@ pub fn absorb(doc: &mut CardDoc, next: &Card, now: i64) {
         doc.meta.depends_on.clone()
     };
     doc.meta.verified_at = next.verified_at.map(format_stamp);
+    doc.meta.reviewed_by = next.reviewed_by.as_ref().map(ToString::to_string);
+    doc.meta.reviewed_at = next.reviewed_at.map(format_stamp);
+    doc.meta.reviewed_version = next.reviewed_version;
+    doc.meta.evidence = next.evidence.clone();
     doc.meta.claimed_at = match next.state {
         // `renew` must not move the instant the claim began.
         CardState::InProgress => Some(

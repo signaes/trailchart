@@ -83,12 +83,34 @@ expect_exit 7 "$bin/tt" renew e2e-card --as opencode --lease 3600
 expect_exit 3 "$bin/tt" claim no-such-card --as hermes
 expect_exit 0 "$bin/tt" done e2e-card --as hermes --reason "green"
 expect_exit 7 "$bin/tt" verify e2e-card
+# Review is an annotation on a done card: a second agent may record evidence,
+# the owner may not review its own work, and evidence is mandatory.
+expect_exit 4 "$bin/tt" review e2e-card --as hermes --evidence "ran: tests"
+expect_exit 1 env TT_TOKEN="$other" "$bin/tt" review e2e-card --as opencode
+expect_exit 0 env TT_TOKEN="$other" "$bin/tt" review e2e-card --as opencode --evidence "ran: tests; read: diff; not checked: deploy"
+expect_contains 'state.*done' "$bin/tt" show e2e-card --json
+expect_contains 'reviewed_by.*opencode' "$bin/tt" show e2e-card --json
+expect_contains 'reviewed' "$bin/tt" log e2e-card
 expect_exit 7 "$bin/tt" token add opencode
 
 export TT_TOKEN=$human
 expect_exit 0 "$bin/tt" verify e2e-card
+# A later transition voids the review annotation.
+expect_contains 'reviewed_by.*null' "$bin/tt" show e2e-card --json
 expect_contains 'state.*done' "$bin/tt" status --json
 expect_contains '"verified"' "$bin/tt" events --json
+
+# Review --reject is a transition: the card returns to in_progress with the reason.
+export TT_TOKEN=$agent
+expect_exit 0 "$bin/tt" add review-card --title "to be rejected"
+expect_exit 0 "$bin/tt" claim review-card --as hermes
+expect_exit 0 "$bin/tt" done review-card --as hermes --reason "green"
+expect_exit 1 env TT_TOKEN="$other" "$bin/tt" review review-card --as opencode --reject
+expect_exit 0 env TT_TOKEN="$other" "$bin/tt" review review-card --as opencode --reject --reason "the test was skipped"
+expect_contains 'state.*in_progress' "$bin/tt" show review-card --json
+expect_contains 'the test was skipped' "$bin/tt" log review-card
+export TT_TOKEN=$human
+expect_exit 0 "$bin/tt" force-release review-card --reason "reject check done"
 
 # A human closes work they did themselves: completion and acceptance, one step.
 expect_exit 0 "$bin/tt" add human-card --title "done by hand"
@@ -322,8 +344,14 @@ expect_exit 0 file_tt claim fboard-0001 --as hermes
 expect_exit 0 file_tt done fboard-0001 --as hermes --reason "the loop is green"
 expect_contains 'state = "done"' cat "$fcard"
 [[ $(grep -c 'claimed_at' "$fcard") -eq 0 ]] || { echo "done left a claim instant behind"; exit 1; }
+# Review annotates the done file; the owner cannot review its own work.
+expect_exit 4 file_tt review fboard-0001 --as hermes --evidence "ran: e2e"
+expect_exit 1 file_tt review fboard-0001 --as opencode
+expect_exit 0 file_tt review fboard-0001 --as opencode --evidence "ran: e2e; read: diff; not checked: deploy"
+expect_contains 'reviewed_by = "opencode"' cat "$fcard"
 expect_exit 0 file_tt verify fboard-0001
 expect_contains 'verified_at = "' cat "$fcard"
+[[ $(grep -c 'reviewed_by' "$fcard") -eq 0 ]] || { echo "a transition left the review behind"; exit 1; }
 expect_exit 0 file_tt reopen fboard-0001 --reason "not enough evidence"
 expect_contains 'state = "idle"' cat "$fcard"
 [[ $(grep -c 'verified_at' "$fcard") -eq 0 ]] || { echo "reopen left the acceptance behind"; exit 1; }

@@ -291,6 +291,8 @@ pub enum EventKind {
     Unblocked,
     /// The work finished.
     Completed,
+    /// Another agent reviewed the finished work. An annotation, not a move.
+    Reviewed,
     /// Finished work was rejected.
     Reopened,
     /// A human did the work and accepted it in the same act.
@@ -305,7 +307,7 @@ pub enum EventKind {
 
 impl EventKind {
     /// Every event kind, in lifecycle order.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Created,
         Self::Claimed,
         Self::Renewed,
@@ -313,6 +315,7 @@ impl EventKind {
         Self::Blocked,
         Self::Unblocked,
         Self::Completed,
+        Self::Reviewed,
         Self::Reopened,
         Self::HumanCompleted,
         Self::Verified,
@@ -335,6 +338,7 @@ impl EventKind {
             Self::Blocked => "blocked",
             Self::Unblocked => "unblocked",
             Self::Completed => "completed",
+            Self::Reviewed => "reviewed",
             Self::Reopened => "reopened",
             Self::HumanCompleted => "human_completed",
             Self::Verified => "verified",
@@ -435,6 +439,24 @@ pub enum TransitionError {
     },
     /// A lease must be a positive number of seconds.
     InvalidLease(LeaseSecs),
+    /// A review tried to approve its own author's card.
+    ReviewByOwner {
+        /// Card in question.
+        card: CardId,
+        /// Agent that owns the finished work.
+        owner: AgentId,
+        /// Agent that tried to review it.
+        reviewer: AgentId,
+    },
+    /// A review was based on a version the card has already left behind.
+    StaleReview {
+        /// Version the reviewer read.
+        reviewed: u64,
+        /// Version the card actually has.
+        current: u64,
+    },
+    /// A review was submitted without evidence.
+    EmptyEvidence,
     /// The card was already accepted.
     AlreadyVerified,
 }
@@ -482,6 +504,21 @@ impl fmt::Display for TransitionError {
             ),
             Self::InvalidLease(lease) => {
                 write!(f, "lease must be a positive number of seconds, got {lease}")
+            }
+            Self::ReviewByOwner {
+                card,
+                owner,
+                reviewer,
+            } => write!(
+                f,
+                "agent '{reviewer}' cannot review card '{card}': it is owned by agent '{owner}'; a review needs a second agent"
+            ),
+            Self::StaleReview { reviewed, current } => write!(
+                f,
+                "review is stale: it read version {reviewed}, the card is at version {current}; re-read and review the current version"
+            ),
+            Self::EmptyEvidence => {
+                f.write_str("'review' requires a non-empty --evidence (what was run, what was read, what was not checked)")
             }
             Self::AlreadyVerified => f.write_str("card was already verified"),
         }
@@ -661,6 +698,11 @@ pub fn apply(
         }
     };
 
+    // A review is bound to the version it read: every real transition voids it.
+    next.reviewed_by = None;
+    next.reviewed_at = None;
+    next.reviewed_version = None;
+    next.evidence = None;
     next.version = card.version + 1;
     next.updated_at = now.max(card.updated_at);
     next.check_invariants()
@@ -696,6 +738,10 @@ pub fn settle(card: &Card, now: Timestamp) -> Result<Option<Transition>, Transit
     next.state = CardState::Idle;
     next.owner = None;
     next.lease_expires_at = None;
+    next.reviewed_by = None;
+    next.reviewed_at = None;
+    next.reviewed_version = None;
+    next.evidence = None;
     next.version = card.version + 1;
     next.updated_at = now.max(card.updated_at);
     next.check_invariants()

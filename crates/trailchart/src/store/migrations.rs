@@ -19,6 +19,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/003_created_events.sql"),
     include_str!("migrations/004_token_project.sql"),
     include_str!("migrations/005_main_project.sql"),
+    include_str!("migrations/006_reviews.sql"),
 ];
 
 /// Bring the database up to the newest schema.

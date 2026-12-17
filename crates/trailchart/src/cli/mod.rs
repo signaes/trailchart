@@ -69,6 +69,10 @@ fn card_doc(view: &CardView, slug: &str) -> Result<crate::protocol::CardDoc, Cli
             blocked_reason: view.blocked_reason.clone(),
             depends_on: view.depends_on.iter().cloned().collect(),
             verified_at: view.verified_at.map(crate::protocol::format_stamp),
+            reviewed_by: view.reviewed_by.clone(),
+            reviewed_at: view.reviewed_at.map(crate::protocol::format_stamp),
+            reviewed_version: view.reviewed_version,
+            evidence: view.evidence.clone(),
             created: crate::protocol::format_stamp(view.created_at),
         },
         body: view.body.clone().unwrap_or_default(),
@@ -798,6 +802,46 @@ fn execute(cli: Cli) -> Result<(), CliError> {
             let expected = expected_version(&mut *backend, &id, version)?;
             let outcome =
                 backend.apply(&actor, &id, &Command::reopen(&reason, expected), &event_id)?;
+            emit(json, &outcome, || render::outcome(&outcome, now))?;
+        }
+
+        Cmd::Review {
+            id,
+            agent,
+            evidence,
+            reject,
+            reason,
+            version,
+        } => {
+            let actor = util::actor(&agent)?;
+            let reviewer = match actor {
+                Actor::Agent(id) => id,
+                _ => {
+                    return Err(CliError::Invalid(
+                        "review is an agent verb: pass --as <agent>; a human accepts work with `tt verify`"
+                            .to_owned(),
+                    ));
+                }
+            };
+            let expected = expected_version(&mut *backend, &id, version)?;
+            let outcome = if reject {
+                let reason = reason.unwrap_or_default();
+                if reason.trim().is_empty() {
+                    return Err(CliError::Invalid(
+                        "review --reject requires a non-empty --reason".to_owned(),
+                    ));
+                }
+                backend.reject_review(&reviewer, &id, expected, &reason, &event_id)?
+            } else {
+                let evidence = evidence.unwrap_or_default();
+                if evidence.trim().is_empty() {
+                    return Err(CliError::Invalid(
+                        "review requires a non-empty --evidence (what was run, what was read, what was not checked)"
+                            .to_owned(),
+                    ));
+                }
+                backend.review(&reviewer, &id, expected, &evidence, &event_id)?
+            };
             emit(json, &outcome, || render::outcome(&outcome, now))?;
         }
 

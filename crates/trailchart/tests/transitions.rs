@@ -138,6 +138,12 @@ enum Outcome {
     SystemCannotAct,
     /// The stored card breaks an invariant.
     InvalidCard,
+    /// The reviewer wrote the work it is approving.
+    ReviewByOwner,
+    /// A review read a version the card has left behind.
+    StaleReview,
+    /// A review arrived without evidence.
+    EmptyEvidence,
 }
 
 fn outcome_of(error: &TransitionError) -> Outcome {
@@ -153,6 +159,9 @@ fn outcome_of(error: &TransitionError) -> Outcome {
         TransitionError::AlreadyVerified => Outcome::AlreadyVerified,
         TransitionError::SystemCannotAct => Outcome::SystemCannotAct,
         TransitionError::InvalidCard(_) => Outcome::InvalidCard,
+        TransitionError::ReviewByOwner { .. } => Outcome::ReviewByOwner,
+        TransitionError::StaleReview { .. } => Outcome::StaleReview,
+        TransitionError::EmptyEvidence => Outcome::EmptyEvidence,
     }
 }
 

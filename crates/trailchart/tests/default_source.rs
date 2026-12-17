@@ -68,6 +68,10 @@ fn doc(state: CardState, now: i64) -> CardDoc {
         blocked_reason: None,
         depends_on: Vec::new(),
         verified_at: None,
+        reviewed_by: None,
+        reviewed_at: None,
+        reviewed_version: None,
+        evidence: None,
         created: format_stamp(now - 60),
     };
     match state {
@@ -155,6 +159,10 @@ fn machine_card(card: &CardDoc, now: i64) -> Card {
         reopens: 0,
         version: 1,
         verified_at: None,
+        reviewed_by: None,
+        reviewed_at: None,
+        reviewed_version: None,
+        evidence: None,
         created_at: trailchart::protocol::parse_stamp(&meta.created).unwrap(),
         updated_at: meta
             .claimed_at

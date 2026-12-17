@@ -34,6 +34,14 @@ pub struct CardView {
     pub version: u64,
     /// When a human accepted the finished work.
     pub verified_at: Option<i64>,
+    /// Agent that reviewed the finished work, or `None`.
+    pub reviewed_by: Option<String>,
+    /// When the review was recorded, unix seconds.
+    pub reviewed_at: Option<i64>,
+    /// Card version the reviewer read.
+    pub reviewed_version: Option<u64>,
+    /// What the reviewer ran, read and did not check.
+    pub evidence: Option<String>,
     /// Creation time.
     pub created_at: i64,
     /// Last transition.
@@ -58,6 +66,10 @@ impl CardView {
             reopens: card.reopens,
             version: card.version,
             verified_at: card.verified_at,
+            reviewed_by: card.reviewed_by.as_ref().map(ToString::to_string),
+            reviewed_at: card.reviewed_at,
+            reviewed_version: card.reviewed_version,
+            evidence: card.evidence.clone(),
             created_at: card.created_at,
             updated_at: card.updated_at,
         }
@@ -77,6 +89,18 @@ impl CardView {
     /// Finished but not accepted.
     pub fn awaits_verification(&self) -> bool {
         self.state == "done" && self.verified_at.is_none()
+    }
+
+    /// True when a review annotation still describes this version.
+    ///
+    /// The single place the stale/half-written rule lives for wire views, so
+    /// `status` and the JSON surface cannot disagree about whether a card is
+    /// reviewed. Equal timestamps count: both are unix seconds, and a review
+    /// recorded the same second as the transition it annotates is still current.
+    pub fn is_review_current(&self) -> bool {
+        self.reviewed_by.is_some()
+            && self.reviewed_version == Some(self.version)
+            && self.reviewed_at.is_some_and(|at| at >= self.updated_at)
     }
 }
 
@@ -122,6 +146,9 @@ impl Board {
                 _ => board.idle.push(view),
             }
         }
+        // The human's queue is pre-sorted: unreviewed work is cheaper to sample
+        // first, reviewed work follows with the evidence already attached.
+        board.review.sort_by_key(CardView::is_review_current);
         board
     }
 

@@ -138,6 +138,28 @@ impl Backend for Files {
         Ok(Some(history::log(self, id)?))
     }
 
+    fn review(
+        &mut self,
+        reviewer: &crate::state::AgentId,
+        id: &str,
+        expected_version: u64,
+        evidence: &str,
+        _event_id: &str,
+    ) -> Result<Outcome, CliError> {
+        write::review(self, reviewer, id, expected_version, evidence)
+    }
+
+    fn reject_review(
+        &mut self,
+        reviewer: &crate::state::AgentId,
+        id: &str,
+        expected_version: u64,
+        reason: &str,
+        _event_id: &str,
+    ) -> Result<Outcome, CliError> {
+        write::reject_review(self, reviewer, id, expected_version, reason)
+    }
+
     fn settle(&mut self) -> Result<Vec<CardEvent>, CliError> {
         Err(CliError::Rejected(
             "file mode has no leases: nothing expires on its own, so a stale claim is cleared by `tt take --reclaim <age>` or `tt force-release <id> --reason <why>`".to_owned(),

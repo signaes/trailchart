@@ -32,6 +32,10 @@ fn doc() -> CardDoc {
             blocked_reason: None,
             depends_on: Vec::new(),
             verified_at: None,
+            reviewed_by: None,
+            reviewed_at: None,
+            reviewed_version: None,
+            evidence: None,
             created: "2026-12-10T11:00:00Z".to_owned(),
         },
         body: "The remote backend prints the message twice: `no card 'no card 'x''`.\n\n\
@@ -217,6 +221,70 @@ fn check_catches_a_bad_timestamp_and_a_bad_dependency() {
     assert_eq!(problems.len(), 2, "{problems:?}");
     assert!(problems.iter().any(|p| p.contains("YYYY-MM-DDTHH:MM:SSZ")));
     assert!(problems.iter().any(|p| p.contains("depends_on")));
+}
+
+#[test]
+fn a_card_file_with_review_fields_writes_and_reads_back_byte_identically() {
+    let mut reviewed = doc();
+    reviewed.meta.state = CardState::Done;
+    reviewed.meta.owner = Some("hermes".to_owned());
+    reviewed.meta.attempts = 1;
+    reviewed.meta.reviewed_by = Some("opencode".to_owned());
+    reviewed.meta.reviewed_at = Some("2026-12-10T12:00:00Z".to_owned());
+    reviewed.meta.reviewed_version = Some(3);
+    reviewed.meta.evidence =
+        Some("ran: cargo test; read: the diff; not checked: the deploy".to_owned());
+
+    let rendered = reviewed.render().unwrap();
+    assert!(
+        rendered.contains("reviewed_by = \"opencode\""),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("reviewed_at = \"2026-12-10T12:00:00Z\""),
+        "{rendered}"
+    );
+    assert!(rendered.contains("reviewed_version = 3"), "{rendered}");
+    assert!(
+        rendered
+            .contains("evidence = \"ran: cargo test; read: the diff; not checked: the deploy\""),
+        "{rendered}"
+    );
+
+    let parsed = CardDoc::parse(&rendered).expect("the reviewed file parses");
+    assert_eq!(
+        parsed, reviewed,
+        "every review field survives the round trip"
+    );
+    assert_eq!(
+        parsed.render().unwrap(),
+        rendered,
+        "render(parse(x)) == x for a reviewed card"
+    );
+    assert!(
+        reviewed.check("demo").is_empty(),
+        "{:?}",
+        reviewed.check("demo")
+    );
+}
+
+#[test]
+fn check_catches_review_fields_on_a_card_that_is_not_done_and_half_a_review() {
+    let mut broken = doc();
+    broken.meta.reviewed_by = Some("opencode".to_owned());
+    broken.meta.reviewed_at = Some("2026-12-10T12:00:00Z".to_owned());
+    broken.meta.reviewed_version = Some(1);
+    broken.meta.evidence = Some("ran: tests".to_owned());
+    let problems = broken.check("demo");
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("not done"), "{problems:?}");
+
+    let mut half = doc();
+    half.meta.state = CardState::Done;
+    half.meta.reviewed_by = Some("opencode".to_owned());
+    let problems = half.check("demo");
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("needs reviewed_by"), "{problems:?}");
 }
 
 #[test]

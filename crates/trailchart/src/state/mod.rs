@@ -25,6 +25,7 @@ mod card;
 mod id;
 mod machine;
 mod reconcile;
+pub mod review;
 
 pub use card::{BlockedOn, Card, CardState, Invariant, LeaseSecs, Timestamp};
 pub use id::{AgentId, CardId, IdError};
@@ -32,3 +33,7 @@ pub use machine::{
     Actor, CardEvent, Command, EventKind, Transition, TransitionError, apply, settle,
 };
 pub use reconcile::{Decision, Intent, Snapshot, reconcile};
+pub use review::{
+    ReviewDecision, approve, approve as approve_review, decide, decide as decide_review, reject,
+    reject as reject_review,
+};

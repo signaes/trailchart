@@ -12,7 +12,7 @@ use axum::{
     http::{HeaderMap, header::AUTHORIZATION},
 };
 
-use crate::protocol::{CommandRequest, CreateCard};
+use crate::protocol::{CommandRequest, CreateCard, ReviewRequest, ValidatedReview};
 use crate::server::access;
 use crate::server::error::ApiError;
 use crate::server::{AppState, now};
@@ -169,6 +169,55 @@ pub async fn apply_command(
         &validated.event_id,
         now(),
     )?))
+}
+
+/// Review a done card: annotate it with evidence, or reject it to in_progress.
+///
+/// An agent token may call this; independence (reviewer != owner) and the
+/// version binding are enforced by the same pure rules the local store uses.
+pub async fn review_card(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(request): Json<ReviewRequest>,
+) -> Result<Json<Outcome>, ApiError> {
+    let identity = authenticate(&state, &headers)?;
+    require_self(&identity, &headers)?;
+    access::require_may_review(&identity)?;
+    let event_id = if request.event_id.trim().is_empty() {
+        uuid::Uuid::new_v4().simple().to_string()
+    } else {
+        request.event_id.clone()
+    };
+    let validated = request.validate()?;
+    let reviewer = identity
+        .actor
+        .agent()
+        .cloned()
+        .ok_or_else(|| ApiError::Forbidden("review requires an agent identity".to_owned()))?;
+    let mut store = state.lock();
+    let card = store
+        .get(&id)?
+        .ok_or_else(|| ApiError::NotFound(format!("no card '{id}'")))?;
+    access::check_card(&identity, &card)?;
+    let outcome = match validated {
+        ValidatedReview::Approve {
+            expected_version,
+            evidence,
+        } => store.review(
+            &id,
+            &reviewer,
+            expected_version,
+            &evidence,
+            &event_id,
+            now(),
+        )?,
+        ValidatedReview::Reject {
+            expected_version,
+            reason,
+        } => store.reject_review(&id, &reviewer, expected_version, &reason, &event_id, now())?,
+    };
+    Ok(Json(outcome))
 }
 
 /// The board, bucketed for a human, optionally for one project.
