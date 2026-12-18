@@ -698,11 +698,16 @@ pub fn apply(
         }
     };
 
-    // A review is bound to the version it read: every real transition voids it.
-    next.reviewed_by = None;
-    next.reviewed_at = None;
-    next.reviewed_version = None;
-    next.evidence = None;
+    // A review is bound to the version it read, so a transition ends its currency - but
+    // only the acceptance may keep its provenance. A reopen means the work moved and
+    // nobody knows who read it; a verify means somebody acted on the review, and erasing
+    // it there leaves an accepted card reading as reviewed by nobody.
+    if !matches!(command, Command::Verify { .. }) {
+        next.reviewed_by = None;
+        next.reviewed_at = None;
+        next.reviewed_version = None;
+        next.evidence = None;
+    }
     next.version = card.version + 1;
     next.updated_at = now.max(card.updated_at);
     next.check_invariants()

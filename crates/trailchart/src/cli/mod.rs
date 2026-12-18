@@ -859,9 +859,8 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                 let Some(who) = view.reviewed_by.as_deref() else {
                     continue;
                 };
-                if !view.is_review_current() {
-                    continue;
-                }
+                // Provenance, not currency: an accepted card keeps the reviewer who was
+                // leaned on, and that is the number worth counting.
                 let entry = by_reviewer.entry(who.to_owned()).or_default();
                 entry.0 += 1;
                 if view.verified_at.is_some() {

@@ -171,11 +171,15 @@ fn approve_is_an_annotation_and_a_transition_voids_it() {
     )
     .expect("the human accepts");
     assert_eq!(verified.card.state, CardState::Done);
-    assert!(
-        verified.card.reviewed_by.is_none(),
-        "a later transition voids the review"
+    assert_eq!(
+        verified.card.reviewed_by,
+        Some(opencode.clone()),
+        "the acceptance keeps who reviewed it: it is the evidence for the acceptance"
     );
-    assert!(!verified.card.review_is_current());
+    assert!(
+        !verified.card.review_is_current(),
+        "and the currency ends, because the card moved"
+    );
 }
 
 #[test]
@@ -355,9 +359,8 @@ fn a_later_store_transition_voids_the_review() {
         .unwrap();
     assert_eq!(verified.card.state, "done");
     assert_eq!(verified.card.version, 4);
-    assert_eq!(verified.card.reviewed_by, None);
-    assert_eq!(verified.card.reviewed_version, None);
-    assert_eq!(verified.card.evidence, None);
+    assert_eq!(verified.card.reviewed_by.as_deref(), Some("opencode"));
+    assert_eq!(verified.card.reviewed_version, Some(3));
     assert!(!verified.card.is_review_current());
 }
 
@@ -536,8 +539,10 @@ fn cli_review_refuses_owner_stale_and_empty_evidence_and_shows_in_log() {
     let shown: serde_json::Value = serde_json::from_str(&shown).expect("json");
     let card = &shown["card"];
     assert_eq!(card["state"], "done");
-    assert!(card["reviewed_by"].is_null(), "{card}");
-    assert!(card["reviewed_version"].is_null(), "{card}");
+    assert!(
+        !card["reviewed_by"].is_null(),
+        "the acceptance keeps the reviewer it leaned on: {card}"
+    );
 }
 
 #[test]
@@ -737,8 +742,11 @@ fn file_mode_review_annotates_rejects_and_refuses_by_name() {
         "verify",
     );
     let text = std::fs::read_to_string(&card).unwrap();
-    assert!(text.contains("verified_at = \""), "{text}");
-    assert!(!text.contains("reviewed_by"), "{text}");
+    assert!(text.contains("verified_at = \""));
+    assert!(
+        text.contains("reviewed_by"),
+        "the file keeps the reviewer an acceptance leaned on: {text}"
+    );
 }
 
 #[cfg(feature = "server")]

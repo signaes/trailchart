@@ -815,8 +815,9 @@ fn accept_verifies_reviewed_cards_and_a_dry_run_changes_nothing() {
     );
 
     let after = tt(&root, &["audit"]);
+    let said = String::from_utf8_lossy(&after.stdout);
     assert!(
-        String::from_utf8_lossy(&after.stdout).contains("no card carries a current review"),
-        "acceptance voids the review, which is the flaw trailchart-0028 records"
+        said.contains("1 reviewed") && said.contains("1 accepted"),
+        "the acceptance keeps the provenance it leaned on: {said}"
     );
 }
