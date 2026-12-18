@@ -321,6 +321,22 @@ pub enum Cmd {
         version: Option<u64>,
     },
 
+    /// Accept every reviewed card that has gone quiet. Human only.
+    ///
+    /// Prints what it would accept unless `--yes` is given: an action that touches many
+    /// cards at once should be seen before it happens.
+    Accept {
+        /// Only cards whose last change is older than this (30m, 12h, 7d, or an instant).
+        #[arg(long)]
+        older_than: Option<String>,
+        /// Only cards reviewed by this agent.
+        #[arg(long)]
+        reviewed_by: Option<String>,
+        /// Accept for real, instead of printing the list.
+        #[arg(long)]
+        yes: bool,
+    },
+
     /// Override a live claim. Human only.
     #[command(name = "force-release")]
     ForceRelease {

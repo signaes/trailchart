@@ -747,3 +747,61 @@ fn check_names_the_retired_default_directory_instead_of_adopting_it() {
         "the message must carry the command: {said}"
     );
 }
+
+#[test]
+fn accept_verifies_reviewed_cards_and_a_dry_run_changes_nothing() {
+    let root = bare_repo();
+    assert!(tt(&root, &["init"]).status.success());
+    let created = tt(&root, &["new", "--title", "accept me"]);
+    let id = String::from_utf8_lossy(&created.stdout)
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_owned();
+    let steps: [&[&str]; 3] = [
+        &["claim", &id, "--as", "hermes"],
+        &["done", &id, "--as", "hermes", "--reason", "ok"],
+        &[
+            "review",
+            &id,
+            "--as",
+            "reviewer",
+            "--evidence",
+            "ran: x; read: y; not checked: z",
+        ],
+    ];
+    for args in steps {
+        let out = tt(&root, args);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    let card = root.join(format!("trailchart/main/cards/{id}.md"));
+    let dry = tt(&root, &["accept"]);
+    assert!(dry.status.success());
+    assert!(
+        String::from_utf8_lossy(&dry.stdout).contains("would be accepted"),
+        "a dry run says what it would do"
+    );
+    assert!(
+        !std::fs::read_to_string(&card)
+            .unwrap()
+            .contains("verified_at")
+    );
+
+    let real = tt(&root, &["accept", "--yes"]);
+    assert!(
+        real.status.success(),
+        "{}",
+        String::from_utf8_lossy(&real.stderr)
+    );
+    assert!(
+        std::fs::read_to_string(&card)
+            .unwrap()
+            .contains("verified_at"),
+        "the acceptance is in the file"
+    );
+}

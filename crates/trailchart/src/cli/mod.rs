@@ -852,6 +852,54 @@ fn execute(cli: Cli) -> Result<(), CliError> {
             emit(json, &outcome, || render::outcome(&outcome, now))?;
         }
 
+        Cmd::Accept {
+            older_than,
+            reviewed_by,
+            yes,
+        } => {
+            let cutoff = match older_than.as_deref() {
+                Some(text) => Some(util::since(text, now)?),
+                None => None,
+            };
+            // A review that is not current is not a review: the card moved after it was
+            // read, so accepting it would accept something nobody looked at.
+            let chosen: Vec<CardView> = backend
+                .all()?
+                .into_iter()
+                .filter(|view| view.state == "done" && view.is_review_current())
+                .filter(|view| match &reviewed_by {
+                    Some(who) => view.reviewed_by.as_deref() == Some(who.as_str()),
+                    None => true,
+                })
+                .filter(|view| match cutoff {
+                    Some(cut) => view.updated_at <= cut,
+                    None => true,
+                })
+                .collect();
+            if !yes {
+                for view in &chosen {
+                    println!(
+                        "{}  reviewed by {}  {}",
+                        view.id,
+                        view.reviewed_by.as_deref().unwrap_or("-"),
+                        view.title
+                    );
+                }
+                println!(
+                    "{} card(s) would be accepted; re-run with --yes",
+                    chosen.len()
+                );
+                return Ok(());
+            }
+            let mut accepted = 0;
+            for view in chosen {
+                let command = Command::verify(view.version);
+                backend.apply(&Actor::Human, &view.id, &command, &event_id)?;
+                accepted += 1;
+            }
+            println!("accepted {accepted} card(s)");
+        }
+
         Cmd::ForceRelease { id, reason } => {
             let expected = expected_version(&mut *backend, &id, None)?;
             let outcome = backend.apply(
