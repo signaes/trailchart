@@ -96,7 +96,8 @@ expect_exit 7 "$bin/tt" token add opencode
 export TT_TOKEN=$human
 expect_exit 0 "$bin/tt" verify e2e-card
 # A later transition voids the review annotation.
-expect_contains 'reviewed_by.*null' "$bin/tt" show e2e-card --json
+# The acceptance keeps who reviewed it: it is the evidence for the decision.
+expect_contains 'reviewed_by.*opencode' "$bin/tt" show e2e-card --json
 expect_contains 'state.*done' "$bin/tt" status --json
 expect_contains '"verified"' "$bin/tt" events --json
 
@@ -351,7 +352,7 @@ expect_exit 0 file_tt review fboard-0001 --as opencode --evidence "ran: e2e; rea
 expect_contains 'reviewed_by = "opencode"' cat "$fcard"
 expect_exit 0 file_tt verify fboard-0001
 expect_contains 'verified_at = "' cat "$fcard"
-[[ $(grep -c 'reviewed_by' "$fcard") -eq 0 ]] || { echo "a transition left the review behind"; exit 1; }
+[[ $(grep -c 'reviewed_by' "$fcard") -ge 1 ]] || { echo "the acceptance dropped the review"; exit 1; }
 expect_exit 0 file_tt reopen fboard-0001 --reason "not enough evidence"
 expect_contains 'state = "idle"' cat "$fcard"
 [[ $(grep -c 'verified_at' "$fcard") -eq 0 ]] || { echo "reopen left the acceptance behind"; exit 1; }
