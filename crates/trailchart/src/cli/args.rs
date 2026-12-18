@@ -321,6 +321,13 @@ pub enum Cmd {
         version: Option<u64>,
     },
 
+    /// What the reviews currently say, per reviewer.
+    ///
+    /// A snapshot, not a rate: a review that a later transition voided is gone from the
+    /// card, so the history that would make a ratio lives in the event log, which file
+    /// boards do not have.
+    Audit,
+
     /// Accept every reviewed card that has gone quiet. Human only.
     ///
     /// Prints what it would accept unless `--yes` is given: an action that touches many

@@ -437,6 +437,27 @@ there could enforce one.
    tells you how the card got there.
 9. Put evidence in `--reason`: the command you ran, the test that failed, the
    decision you need. "Done" is not a reason.
+## accept
+
+`tt accept` takes every card that is `done` **and carries a current review** -
+never an unreviewed one, never one that a transition moved past the reviewed
+version - and accepts them in one pass. It prints the list and stops unless
+`--yes` is given, because an action that touches many cards should be seen
+before it happens.
+
+`--older-than 12h` keeps an approval from being accepted the second it lands.
+`--reviewed-by <agent>` accepts one reviewer's batch without trusting another's.
+Human only: an agent token gets the same 403 that `verify` gives it.
+
+## audit
+
+`tt audit` prints, per reviewer, how many cards they reviewed, how many were
+accepted and how many are waiting. It is a **snapshot, not a rate**: a review a
+later transition voided was cleared from the card, so the history that would make
+a ratio lives in the event log, which file boards do not have. An acceptance
+consumes the review and keeps it as provenance, so an accepted card still names
+the reviewer a human leaned on.
+
 10. Do not invent ids. `tt list` and `tt status` say what exists; a wrong id is
     exit 3, and creating a card to make a command work is how a board starts to
     lie.

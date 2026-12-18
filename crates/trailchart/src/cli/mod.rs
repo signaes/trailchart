@@ -12,6 +12,7 @@ mod render;
 pub mod repo;
 mod util;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -850,6 +851,46 @@ fn execute(cli: Cli) -> Result<(), CliError> {
             let outcome =
                 backend.apply(&Actor::Human, &id, &Command::verify(expected), &event_id)?;
             emit(json, &outcome, || render::outcome(&outcome, now))?;
+        }
+
+        Cmd::Audit => {
+            let mut by_reviewer: BTreeMap<String, (u32, u32)> = BTreeMap::new();
+            for view in backend.all()? {
+                let Some(who) = view.reviewed_by.as_deref() else {
+                    continue;
+                };
+                if !view.is_review_current() {
+                    continue;
+                }
+                let entry = by_reviewer.entry(who.to_owned()).or_default();
+                entry.0 += 1;
+                if view.verified_at.is_some() {
+                    entry.1 += 1;
+                }
+            }
+            if json {
+                let rows: Vec<_> = by_reviewer
+                    .iter()
+                    .map(|(who, (reviewed, accepted))| {
+                        json!({ "reviewer": who, "reviewed": reviewed, "accepted": accepted,
+                                "pending": reviewed - accepted })
+                    })
+                    .collect();
+                println!("{}", json!({ "reviewers": rows }));
+            } else if by_reviewer.is_empty() {
+                println!("no card carries a current review");
+            } else {
+                for (who, (reviewed, accepted)) in &by_reviewer {
+                    println!(
+                        "{who:24} {reviewed:>3} reviewed  {accepted:>3} accepted  {:>3} pending",
+                        reviewed - accepted
+                    );
+                }
+                println!(
+                    "a snapshot, not a rate: a review a later transition voided left no \
+                     trace on the card, so agreement needs the event log (db or server)"
+                );
+            }
         }
 
         Cmd::Accept {

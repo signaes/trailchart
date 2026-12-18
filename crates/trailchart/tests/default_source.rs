@@ -786,6 +786,15 @@ fn accept_verifies_reviewed_cards_and_a_dry_run_changes_nothing() {
         String::from_utf8_lossy(&dry.stdout).contains("would be accepted"),
         "a dry run says what it would do"
     );
+    // Before acceptance the review is current, so the audit can see it. After acceptance
+    // the transition voids it - which is the flaw carded as trailchart-0028: the record of
+    // who reviewed an accepted card is erased by the acceptance itself.
+    let audit = tt(&root, &["audit"]);
+    assert!(
+        String::from_utf8_lossy(&audit.stdout).contains("1 reviewed"),
+        "{}",
+        String::from_utf8_lossy(&audit.stdout)
+    );
     assert!(
         !std::fs::read_to_string(&card)
             .unwrap()
@@ -803,5 +812,11 @@ fn accept_verifies_reviewed_cards_and_a_dry_run_changes_nothing() {
             .unwrap()
             .contains("verified_at"),
         "the acceptance is in the file"
+    );
+
+    let after = tt(&root, &["audit"]);
+    assert!(
+        String::from_utf8_lossy(&after.stdout).contains("no card carries a current review"),
+        "acceptance voids the review, which is the flaw trailchart-0028 records"
     );
 }

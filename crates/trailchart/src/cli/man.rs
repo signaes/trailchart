@@ -67,7 +67,9 @@ mod tests {
                 "log",
                 "files",
                 "tokens",
-                "rules"
+                "rules",
+                "accept",
+                "audit"
             ]
         );
     }
