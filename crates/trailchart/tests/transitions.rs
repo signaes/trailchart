@@ -457,7 +457,7 @@ fn impossible_cards_are_rejected() {
         Outcome::InvalidCard
     );
 
-    let mut leaseless = card.clone();
+    let mut leaseless = card;
     leaseless.lease_expires_at = None;
     assert_eq!(
         outcome_of(&apply(&leaseless, &actor, &command, T0).unwrap_err()),

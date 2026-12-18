@@ -6,8 +6,8 @@
 //! alone so it cannot invalidate itself.
 
 use crate::state::card::{Card, CardState, LeaseSecs, Timestamp};
+use crate::state::event::{CardEvent, EventKind, Transition, TransitionError};
 use crate::state::id::AgentId;
-use crate::state::machine::{CardEvent, EventKind, Transition, TransitionError};
 
 /// The lease a rejected card gets when it returns to `in_progress`.
 ///

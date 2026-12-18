@@ -173,7 +173,7 @@ fn approve_is_an_annotation_and_a_transition_voids_it() {
     assert_eq!(verified.card.state, CardState::Done);
     assert_eq!(
         verified.card.reviewed_by,
-        Some(opencode.clone()),
+        Some(opencode),
         "the acceptance keeps who reviewed it: it is the evidence for the acceptance"
     );
     assert!(

@@ -19,7 +19,7 @@ pub struct Remote {
 
 impl Remote {
     /// Build a client for `base`, authenticating with `token`.
-    pub fn new(base: String, token: String, project: Option<String>) -> Result<Self, CliError> {
+    pub fn new(base: &str, token: String, project: Option<String>) -> Result<Self, CliError> {
         let http = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(20))
             .user_agent(concat!("trailchart/", env!("CARGO_PKG_VERSION")))
@@ -95,9 +95,9 @@ impl Remote {
         &self,
         reviewer: &AgentId,
         id: &str,
-        request: ReviewRequest,
+        request: &ReviewRequest,
     ) -> Result<Outcome, CliError> {
-        let body = serde_json::to_value(&request)
+        let body = serde_json::to_value(request)
             .map_err(|e| CliError::Transport(format!("could not encode the review: {e}")))?;
         let path = format!("/api/v1/cards/{id}/review");
         let actor = Actor::Agent(reviewer.clone());
@@ -258,7 +258,7 @@ impl Backend for Remote {
             reason: None,
             event_id: event_id.to_owned(),
         };
-        self.post_review(reviewer, id, request)
+        self.post_review(reviewer, id, &request)
     }
 
     fn reject_review(
@@ -276,7 +276,7 @@ impl Backend for Remote {
             reason: Some(reason.to_owned()),
             event_id: event_id.to_owned(),
         };
-        self.post_review(reviewer, id, request)
+        self.post_review(reviewer, id, &request)
     }
 
     fn events(

@@ -11,6 +11,8 @@ cargo fmt --all --check
 # is the only way the server half is ever compiled or tested. A gate that checks one of
 # them leaves the other to rot quietly.
 cargo clippy --workspace --all-targets -- -D warnings
+cargo machete
+cargo audit
 cargo test --workspace
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features

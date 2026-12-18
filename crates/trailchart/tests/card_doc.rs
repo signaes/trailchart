@@ -129,7 +129,7 @@ fn a_claim_instant_is_written_and_only_belongs_to_in_progress() {
     assert_eq!(CardDoc::parse(&rendered).unwrap(), claimed);
 
     // The same instant on an idle card is a leftover claim, not a fact.
-    let mut idle = claimed.clone();
+    let mut idle = claimed;
     idle.meta.state = CardState::Idle;
     idle.meta.owner = None;
     assert!(

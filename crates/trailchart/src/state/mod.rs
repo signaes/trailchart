@@ -21,17 +21,22 @@
 //! - `paused` is not a state: it is `blocked` with [`BlockedOn::SelfPause`].
 //! - `created` is not a state: it is the row's `created_at`.
 
+mod actor;
 mod card;
+mod command;
+mod event;
 mod id;
 mod machine;
 mod reconcile;
 pub mod review;
+mod verbs;
 
+pub use actor::Actor;
 pub use card::{BlockedOn, Card, CardState, Invariant, LeaseSecs, Timestamp};
+pub use command::Command;
+pub use event::{CardEvent, EventKind, Transition, TransitionError};
 pub use id::{AgentId, CardId, IdError};
-pub use machine::{
-    Actor, CardEvent, Command, EventKind, Transition, TransitionError, apply, settle,
-};
+pub use machine::{apply, settle};
 pub use reconcile::{Decision, Intent, Snapshot, reconcile};
 pub use review::{
     ReviewDecision, approve, approve as approve_review, decide, decide as decide_review, reject,

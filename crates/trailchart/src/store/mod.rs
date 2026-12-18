@@ -4,9 +4,12 @@
 //! through the state machine in [`crate::state`], so the database can never
 //! hold a shape the machine would not produce on its own.
 
+mod cards;
 mod db;
 mod error;
+mod events;
 mod migrations;
+mod reviews;
 mod tokens;
 
 pub use db::{DEFAULT_PROJECT, Store};
