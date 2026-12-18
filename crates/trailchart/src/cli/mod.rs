@@ -134,7 +134,8 @@ fn events_json(events: &[CardEvent]) -> Vec<serde_json::Value> {
     events
         .iter()
         .map(|event| {
-            let mut value = serde_json::to_value(event).unwrap_or(serde_json::Value::Null);
+            let mut value = serde_json::to_value(crate::protocol::EventWire::from(event))
+                .unwrap_or(serde_json::Value::Null);
             if let Some(object) = value.as_object_mut() {
                 object.insert(
                     "at_iso".to_owned(),
@@ -148,16 +149,16 @@ fn events_json(events: &[CardEvent]) -> Vec<serde_json::Value> {
 
 /// Prepend the creation, which the board stores on the card rather than as an
 /// event: a log that starts at the first transition starts mid-sentence.
-fn with_created(view: &CardView, mut events: Vec<CardEvent>) -> Vec<CardEvent> {
+fn with_created(view: &CardView, mut events: Vec<CardEvent>) -> Result<Vec<CardEvent>, CliError> {
     if events.iter().any(|event| event.kind == EventKind::Created) {
-        return events;
+        return Ok(events);
     }
+    let card = CardId::parse(&view.id)
+        .map_err(|e| CliError::Invalid(format!("card id '{}': {e}", view.id)))?;
     let created = CardEvent {
         // Not a stored record, so it has no sequence number.
         seq: None,
-        card: CardId::parse(&view.id)
-            .map_err(|_| ())
-            .expect("a card on the board has a valid id"),
+        card,
         kind: EventKind::Created,
         actor: "-".to_owned(),
         at: view.created_at,
@@ -167,7 +168,7 @@ fn with_created(view: &CardView, mut events: Vec<CardEvent>) -> Vec<CardEvent> {
         version: 0,
     };
     events.push(created);
-    events
+    Ok(events)
 }
 
 /// The three facts reconciliation needs, read off a wire view.
@@ -325,18 +326,37 @@ fn choose(
     }
 }
 
+/// Exit the way a SIGPIPE death would, without printing a panic message.
+///
+/// `std::io::stdout` panics when the reader closed the pipe; a command-line
+/// tool should just stop. The default panic hook stays in place for every
+/// other failure.
+#[cfg(unix)]
+fn exit_quietly_on_broken_pipe() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let payload = info.payload();
+        let text = payload
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| payload.downcast_ref::<&str>().copied())
+            .unwrap_or_default();
+        if text.contains("Broken pipe") {
+            std::process::exit(141);
+        }
+        default_hook(info);
+    }));
+}
+
 /// Parse arguments and run.
 pub fn run() -> ExitCode {
     // Rust makes SIGPIPE ignored and turns a closed stdout into a panic, so
-    // `tt status | head -3` looks like a crash. Restore the default disposition,
-    // which is what every other command-line tool does.
-    //
-    // SAFETY: resetting a signal to its default is async-signal-safe and happens
-    // before this process starts any thread.
+    // `tt status | head -3` looks like a crash. Restoring the signal needs
+    // unsafe, which the crate forbids, so the broken-pipe panic is handled
+    // here instead: exit silently on SIGPIPE's conventional status, and let
+    // every other panic print as usual.
     #[cfg(unix)]
-    unsafe {
-        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
-    }
+    exit_quietly_on_broken_pipe();
 
     // clap exits 2 on a usage error, which would collide with the exit code we
     // reserve for version conflicts. Usage is 1; --help/--version still exit 0.
@@ -1058,7 +1078,11 @@ fn execute(cli: Cli) -> Result<(), CliError> {
 
         Cmd::Settle => {
             let settled = backend.settle()?;
-            emit(json, &settled, || render::settled(&settled, now))?;
+            let wire: Vec<crate::protocol::EventWire> = settled
+                .iter()
+                .map(crate::protocol::EventWire::from)
+                .collect();
+            emit(json, &wire, || render::settled(&settled, now))?;
         }
 
         Cmd::Show { id, events } => {
@@ -1069,7 +1093,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
             // output can say so instead of quietly showing the last ten forever.
             let mut history = backend.events(Some(&id), None, None, events.saturating_add(1))?;
             let truncated = history.len() > events as usize;
-            history = with_created(&card, history);
+            history = with_created(&card, history)?;
             // The limit counts transitions; creation is only shown when the whole
             // story fits, because `show` is the recent end of the log.
             history.truncate(events as usize);
@@ -1142,7 +1166,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                 }
             } else {
                 // Zero is "every row": a log that ends without saying so is a lie.
-                let events = with_created(&card, backend.events(Some(&id), None, None, 0)?);
+                let events = with_created(&card, backend.events(Some(&id), None, None, 0)?)?;
                 if json {
                     println!(
                         "{}",

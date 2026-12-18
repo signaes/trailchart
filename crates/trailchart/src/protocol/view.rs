@@ -1,7 +1,9 @@
 //! Responses: the read models the CLI and the board hand out.
 
-use crate::state::{Card, CardEvent};
+use crate::state::Card;
 use serde::{Deserialize, Serialize};
+
+use crate::protocol::wire::EventWire;
 
 /// A card as stored, flattened for output.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -171,7 +173,7 @@ pub struct Outcome {
     /// The card, as stored.
     pub card: CardView,
     /// The audit entry.
-    pub event: CardEvent,
+    pub event: EventWire,
     /// True when this event id had already been applied and nothing changed.
     pub replayed: bool,
 }

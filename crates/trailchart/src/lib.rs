@@ -13,6 +13,11 @@
 //! layer becomes a crate of its own only when something outside this repository
 //! needs it.
 
+#![forbid(unsafe_code)]
+#![deny(missing_docs)]
+#![deny(clippy::unwrap_used)]
+#![deny(clippy::expect_used)]
+
 pub mod cli;
 pub mod protocol;
 #[cfg(feature = "server")]

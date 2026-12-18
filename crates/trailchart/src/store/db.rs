@@ -252,7 +252,7 @@ impl Store {
             let raw = load_raw(&tx, id)?.ok_or_else(|| StoreError::NotFound(id.to_owned()))?;
             return Ok(Outcome {
                 card: raw.to_view()?,
-                event,
+                event: event.into(),
                 replayed: true,
             });
         }
@@ -306,7 +306,7 @@ impl Store {
                 raw.title.clone(),
                 raw.body.clone(),
             ),
-            event: transition.event,
+            event: transition.event.into(),
             replayed: false,
         })
     }
@@ -339,7 +339,7 @@ impl Store {
             let raw = load_raw(&tx, id)?.ok_or_else(|| StoreError::NotFound(id.to_owned()))?;
             return Ok(Outcome {
                 card: raw.to_view()?,
-                event,
+                event: event.into(),
                 replayed: true,
             });
         }
@@ -375,7 +375,7 @@ impl Store {
                 raw.title.clone(),
                 raw.body.clone(),
             ),
-            event,
+            event: event.into(),
             replayed: false,
         })
     }
@@ -404,7 +404,7 @@ impl Store {
             let raw = load_raw(&tx, id)?.ok_or_else(|| StoreError::NotFound(id.to_owned()))?;
             return Ok(Outcome {
                 card: raw.to_view()?,
-                event,
+                event: event.into(),
                 replayed: true,
             });
         }
@@ -455,7 +455,7 @@ impl Store {
                 raw.title.clone(),
                 raw.body.clone(),
             ),
-            event: transition.event,
+            event: transition.event.into(),
             replayed: false,
         })
     }

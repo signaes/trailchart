@@ -1,5 +1,6 @@
 //! The multi-machine backend: everything goes through the HTTP API.
 
+use crate::protocol::EventWire;
 use crate::protocol::{CommandRequest, CreateCard, ReviewRequest};
 use crate::state::{Actor, AgentId, CardEvent, Command};
 use crate::store::{Board, CardView, Outcome, Project, Scope, TokenRow};
@@ -104,6 +105,15 @@ impl Remote {
     }
 }
 
+fn wire_events(wire: Vec<EventWire>) -> Result<Vec<CardEvent>, CliError> {
+    wire.into_iter()
+        .map(|event| {
+            CardEvent::try_from(event)
+                .map_err(|e| CliError::Transport(format!("unexpected response shape: {e}")))
+        })
+        .collect()
+}
+
 fn decode_error(status: u16, text: &str) -> CliError {
     let parsed: Option<Value> = serde_json::from_str(text).ok();
     let message = parsed
@@ -138,6 +148,10 @@ fn decode_error(status: u16, text: &str) -> CliError {
 /// The shape lives in `crate::protocol` with the test that pins it, so this
 /// file cannot disagree with the server about what a verb looks like.
 pub fn command_body(command: &Command, event_id: &str) -> Value {
+    #[expect(
+        clippy::expect_used,
+        reason = "a protocol request is a plain struct of strings and numbers; serde_json cannot fail to encode it"
+    )]
     serde_json::to_value(CommandRequest::from_command(command, event_id))
         .expect("a protocol request always serializes")
 }
@@ -224,7 +238,9 @@ impl Backend for Remote {
     }
 
     fn settle(&mut self) -> Result<Vec<CardEvent>, CliError> {
-        Self::read(self.send("POST", &self.query("/api/v1/settle"), None)?)
+        let wire: Vec<EventWire> =
+            Self::read(self.send("POST", &self.query("/api/v1/settle"), None)?)?;
+        wire_events(wire)
     }
 
     fn review(
@@ -280,7 +296,8 @@ impl Backend for Remote {
         if let Some(since) = since {
             path.push_str(&format!("&since={since}"));
         }
-        Self::read(self.send("GET", &path, None)?)
+        let wire: Vec<EventWire> = Self::read(self.send("GET", &path, None)?)?;
+        wire_events(wire)
     }
 
     fn add_token(

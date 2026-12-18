@@ -12,6 +12,7 @@ mod error;
 mod review;
 mod stamp;
 mod view;
+mod wire;
 
 pub use board_file::{BoardFile, FORMAT_VERSION};
 pub use card_doc::{CardDoc, CardMeta, DocError};
@@ -20,3 +21,4 @@ pub use error::ErrorBody;
 pub use review::{ReviewRequest, ValidatedReview};
 pub use stamp::{format as format_stamp, parse as parse_stamp};
 pub use view::{Board, CardView, Outcome, Project};
+pub use wire::{CardStateWire, EventKindWire, EventWire};

@@ -2,8 +2,6 @@
 
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
-
 use crate::state::id::{AgentId, CardId};
 
 /// Unix timestamp in seconds (UTC).
@@ -16,8 +14,7 @@ pub type LeaseSecs = i64;
 ///
 /// Anything else you might want (`created`, `paused`, `restarted`, `revisited`)
 /// is a field or a counter, not a state — see the crate docs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CardState {
     /// Exists, nobody is working on it, and it is claimable.
     Idle,
@@ -56,8 +53,7 @@ impl fmt::Display for CardState {
 }
 
 /// Why a card is blocked: who or what has to move before work can continue.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BlockedOn {
     /// A human decision is required. This is what the board exists to surface.
     Human,
@@ -149,7 +145,7 @@ impl fmt::Display for Invariant {
 impl std::error::Error for Invariant {}
 
 /// One unit of work tracked by the board.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
     /// Stable identity chosen by whoever created the card.
     pub id: CardId,

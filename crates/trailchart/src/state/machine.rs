@@ -2,8 +2,6 @@
 
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
-
 use crate::state::card::{BlockedOn, Card, CardState, Invariant, LeaseSecs, Timestamp};
 use crate::state::id::{AgentId, CardId};
 
@@ -272,8 +270,7 @@ impl Command {
 }
 
 /// What happened, in a form that can be appended to an audit log.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventKind {
     /// The card came into being. The board keeps `created_at` on the card but
     /// records no row for the act, so this one is synthesized at read time: the
@@ -355,7 +352,7 @@ impl fmt::Display for EventKind {
 }
 
 /// One accepted transition, ready to be persisted next to the card.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CardEvent {
     /// The record's own identifier: the database sequence number, assigned by the
     /// store on the way in. `None` for an event the domain produces (it is not

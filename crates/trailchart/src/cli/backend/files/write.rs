@@ -112,7 +112,7 @@ pub(super) fn apply(
     project.write_card(&next)?;
     Ok(Outcome {
         card: card::to_view(&next, &transition.card, slug),
-        event: transition.event,
+        event: transition.event.into(),
         replayed: false,
     })
 }
@@ -154,7 +154,7 @@ pub(super) fn review(
     project.write_card(&next)?;
     Ok(Outcome {
         card: card::to_view(&next, &next_card, slug),
-        event,
+        event: event.into(),
         replayed: false,
     })
 }
@@ -195,7 +195,7 @@ pub(super) fn reject_review(
     project.write_card(&next)?;
     Ok(Outcome {
         card: card::to_view(&next, &transition.card, slug),
-        event: transition.event,
+        event: transition.event.into(),
         replayed: false,
     })
 }

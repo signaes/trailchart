@@ -2,7 +2,6 @@
 
 use std::collections::HashMap;
 
-use crate::state::CardEvent;
 use crate::store::{
     Board, CardView, DEFAULT_PROJECT, Outcome, Project, Scope, TokenIdentity, TokenRow,
 };
@@ -12,7 +11,7 @@ use axum::{
     http::{HeaderMap, header::AUTHORIZATION},
 };
 
-use crate::protocol::{CommandRequest, CreateCard, ReviewRequest, ValidatedReview};
+use crate::protocol::{CommandRequest, CreateCard, EventWire, ReviewRequest, ValidatedReview};
 use crate::server::access;
 use crate::server::error::ApiError;
 use crate::server::{AppState, now};
@@ -273,7 +272,7 @@ pub async fn events(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(params): Query<HashMap<String, String>>,
-) -> Result<Json<Vec<CardEvent>>, ApiError> {
+) -> Result<Json<Vec<EventWire>>, ApiError> {
     authenticate(&state, &headers)?;
     // Zero means "everything"; anything else is capped so one caller cannot pull
     // an unbounded history by accident.
@@ -286,7 +285,12 @@ pub async fn events(
     let actor = params.get("actor").map(String::as_str);
     let since = params.get("since").and_then(|raw| raw.parse::<i64>().ok());
     let store = state.lock();
-    Ok(Json(store.events(card, actor, since, limit)?))
+    let events: Vec<EventWire> = store
+        .events(card, actor, since, limit)?
+        .iter()
+        .map(EventWire::from)
+        .collect();
+    Ok(Json(events))
 }
 
 /// Reclaim lapsed leases, optionally within one project.
@@ -294,11 +298,16 @@ pub async fn settle(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(params): Query<HashMap<String, String>>,
-) -> Result<Json<Vec<CardEvent>>, ApiError> {
+) -> Result<Json<Vec<EventWire>>, ApiError> {
     let identity = authenticate(&state, &headers)?;
     let project = access::read_project(&identity, project_of(&params))?;
     let mut store = state.lock();
-    Ok(Json(store.settle(project.as_deref(), now())?))
+    let events: Vec<EventWire> = store
+        .settle(project.as_deref(), now())?
+        .iter()
+        .map(EventWire::from)
+        .collect();
+    Ok(Json(events))
 }
 
 /// Tokens, without their secrets.

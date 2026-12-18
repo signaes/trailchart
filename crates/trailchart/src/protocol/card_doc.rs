@@ -39,6 +39,7 @@ pub struct CardMeta {
     /// Short summary.
     pub title: String,
     /// What the repository says about the work: `idle` means "ready".
+    #[serde(with = "crate::protocol::wire::card_state")]
     pub state: CardState,
     /// Who holds it, as of the last `tt pull`. Never edited by hand.
     #[serde(default, skip_serializing_if = "Option::is_none")]
