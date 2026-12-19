@@ -273,6 +273,36 @@ cleared explicitly with `tt take --reclaim <age> [--reason "<why>"]`. `tt pull` 
 `tt push` are no-ops here — the files already are the board — and `export`/`import`
 refuse, pointing at `new` and `check`.
 
+## The Card trailer, and what the card body records
+
+A commit names the card it serves in its trailer block, the last paragraph of
+the message, so the link is machine-readable (`git log --format='%(trailers:key=Card)'`)
+and survives a rebase:
+
+```text
+fix(board): claim keeps the dependency
+
+Card: trailchart-0037
+```
+
+`Card:` may repeat, one per card the commit serves. A commit that serves no
+card - a chore, a board commit, a fix to another repository's file - writes
+`Card: none` with a `Why-not: <one line>`, so the gate can tell a deliberate
+absence from a forgotten one. `tt hooks install` writes the tracked shim
+`.githooks/commit-msg` and points `core.hooksPath` at it, and `tt init` does
+that in a git work tree unless `--no-hooks` is given; `tt hook commit-msg
+<file>` is what the shim runs, and what refuses a message that names a card
+file that does not exist. `scripts/why.sh <path>[:line]` reads the chain back:
+blame, commit, trailer, card body.
+
+The card body is the durable record of why, in sections a reader can find:
+`## Decisions` (numbered; the evidence, and the rejected alternative with the
+number that killed it), `## Done evidence` (what `--reason` carried - in file
+mode the close writes this section itself), and a review under `## Review —
+<reviewer>`. A `## Session` section is a pointer only: agent, model and the
+session id. Transcripts are never copied into the tree: they are personal data
+and they are not deterministic.
+
 ## Language rules
 
 - Identifiers, parameters, flags, file names and **code comments in English**.
