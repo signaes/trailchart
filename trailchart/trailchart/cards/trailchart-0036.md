@@ -16,3 +16,9 @@ Acceptance:
 - The body edit is a pure method on `CardDoc` (protocol/card_doc.rs), tested there; files/write.rs::apply calls it only for Done and HumanDone with a non-empty reason.
 - Database and server behaviour unchanged.
 - Tests: protocol unit test, file-board test that reads the bytes on disk; `./scripts/check.sh` and `./scripts/e2e.sh` green.
+
+## Done evidence
+
+check.sh 0. protocol/card_doc.rs::record_done_evidence appends the reason as `## Done evidence` unless the body already has that heading; files/write.rs::close_reason calls it for Done and HumanDone. Tests: tests/card_doc.rs (append, no duplicate, authored heading, whitespace) and tests/files.rs asserts the section after done.
+
+This section was appended by hand: the close ran through the previously installed 0.3.0 binary, which predates the change.
