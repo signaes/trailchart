@@ -109,12 +109,29 @@ pub(super) fn apply(
         crate::state::apply(&current, actor, command, files.now).map_err(CliError::from)?;
     let mut next = doc.clone();
     card::absorb(&mut next, &transition.card, files.now);
+    if let Some(reason) = close_reason(command) {
+        next.record_done_evidence(reason);
+    }
     project.write_card(&next)?;
     Ok(Outcome {
         card: card::to_view(&next, &transition.card, slug),
         event: transition.event.into(),
         replayed: false,
     })
+}
+
+/// The `--reason` of the two verbs that close a card. File mode has no event
+/// log, so this is the one text the file must keep: the evidence the close
+/// carried, written into the body as `## Done evidence`.
+fn close_reason(command: &Command) -> Option<&str> {
+    match command {
+        Command::Done {
+            reason: Some(reason),
+            ..
+        } => Some(reason),
+        Command::HumanDone { reason, .. } => Some(reason),
+        _ => None,
+    }
 }
 
 /// Record a review annotation on a done card file.

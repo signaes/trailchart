@@ -144,6 +144,10 @@ fn claim_done_and_reopen_are_written_into_the_file() {
     let text = bytes(&root, "demo-0001");
     assert!(text.contains("state = \"done\""), "{text}");
     assert!(!text.contains("claimed_at"), "done is not a claim: {text}");
+    assert!(
+        text.contains("## Done evidence\n\ntests green"),
+        "the close reason is in the file: {text}"
+    );
 
     let reopened = tt(
         &root,

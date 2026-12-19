@@ -118,6 +118,36 @@ impl CardDoc {
         Ok(format!("{OPEN}{meta}+++\n\n{body}\n"))
     }
 
+    /// Append the close evidence as a `## Done evidence` section, unless the
+    /// body already carries one. Returns whether the body changed.
+    ///
+    /// A file keeps no event log, so the reason `tt done --reason` carried is
+    /// the only record of the work; without this step it is dropped on the
+    /// floor the moment the command returns.
+    pub fn record_done_evidence(&mut self, reason: &str) -> bool {
+        let reason = reason.trim();
+        if reason.is_empty() || self.has_heading("## Done evidence") {
+            return false;
+        }
+        let body = self.body.trim_end();
+        self.body = if body.is_empty() {
+            format!("## Done evidence\n\n{reason}")
+        } else {
+            format!("{body}\n\n## Done evidence\n\n{reason}")
+        };
+        true
+    }
+
+    /// Whether a line of the body is `heading`, or starts with it followed by a
+    /// separator (`## Done evidence - hermes` is the same section).
+    fn has_heading(&self, heading: &str) -> bool {
+        self.body.lines().any(|line| {
+            line.trim()
+                .strip_prefix(heading)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '-', '\u{2014}']))
+        })
+    }
+
     /// Everything wrong with this file, as sentences a person can act on.
     ///
     /// `project` is the directory the file was found in; an empty result means

@@ -331,3 +331,37 @@ fn an_impossible_date_is_refused_rather_than_normalised() {
         "the Z is required"
     );
 }
+
+#[test]
+fn done_evidence_is_appended_once_and_never_duplicated() {
+    let mut card = doc();
+    assert!(card.record_done_evidence("check.sh 0; e2e 0"));
+    assert!(
+        card.body.ends_with("## Done evidence\n\ncheck.sh 0; e2e 0"),
+        "{}",
+        card.body
+    );
+    assert!(
+        !card.record_done_evidence("a second reason"),
+        "a second close must not append a second section"
+    );
+    assert_eq!(card.body.matches("## Done evidence").count(), 1);
+
+    let mut empty = doc();
+    empty.body = String::new();
+    assert!(empty.record_done_evidence("  only this  "));
+    assert_eq!(empty.body, "## Done evidence\n\nonly this");
+
+    let mut authored = doc();
+    authored.body = "prose\n\n## Done evidence - hermes\n\nmine".to_owned();
+    assert!(
+        !authored.record_done_evidence("another"),
+        "an authored section with an author suffix is still that section"
+    );
+    assert_eq!(authored.body, "prose\n\n## Done evidence - hermes\n\nmine");
+
+    assert!(
+        !doc().record_done_evidence("   "),
+        "whitespace is not evidence"
+    );
+}
