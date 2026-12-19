@@ -168,6 +168,13 @@ pub(super) fn log(cx: &mut Context<'_>, id: &str) -> Result<(), CliError> {
 pub(super) fn doctor(cx: &mut Context<'_>) -> Result<(), CliError> {
     let all = cx.backend.all()?;
     let file_board = cx.backend.is_file_board();
+    // A database or a server has no repository hook, so the line is absent
+    // there instead of claiming one is missing.
+    let hook = if file_board {
+        Some(crate::cli::hooks::inspect(std::path::Path::new("."))?)
+    } else {
+        None
+    };
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for card in &all {
         *counts.entry(card.state.clone()).or_default() += 1;
@@ -180,6 +187,7 @@ pub(super) fn doctor(cx: &mut Context<'_>) -> Result<(), CliError> {
                 // A file board has no database; printing the default
                 // path would suggest one was opened.
                 "db": if file_board { serde_json::Value::Null } else { json!(cx.db.display().to_string()) },
+                "hooks": hook.as_ref().map(|state| state.word()),
                 "cards": all.len(),
                 "by_state": counts,
             })
@@ -188,6 +196,9 @@ pub(super) fn doctor(cx: &mut Context<'_>) -> Result<(), CliError> {
         println!("target: {}", cx.backend.describe());
         if !file_board {
             println!("db:     {}", cx.db.display());
+        }
+        if let Some(state) = &hook {
+            println!("hooks:  {}", state.describe());
         }
         println!("cards:  {}", all.len());
         for (state, count) in counts {

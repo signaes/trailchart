@@ -1,7 +1,9 @@
 +++
 id = "trailchart-0037"
 title = "tt hook commit-msg: require a Card trailer naming a real card"
-state = "idle"
+state = "done"
+owner = "hermes"
+attempts = 1
 created = "2026-12-19T10:11:22Z"
 +++
 
@@ -15,3 +17,7 @@ New verb `tt hook commit-msg <message-file>`:
 - No `Card:` trailer: exit 4 with a message naming both remedies (`Card: <id>`, or `Card: none` plus `Why-not: <line>`) and how to amend the commit.
 - Reports every problem in one pass, one per line (GEN-06).
 - Pure parsing lives in cli/trailer.rs with a table test; the verb is a thin shell over it; manual.md documents `tt hook`.
+
+## Done evidence
+
+check.sh 0, e2e 0. cli/trailer.rs parses the last paragraph (case-insensitive keys, repeating Card, continuation lines ignored) and reports every problem in one pass; cli/hook.rs::commit_msg exits 0 outside a board and 4 listing every problem otherwise. Tests: trailer.rs unit table plus tests/hooks.rs (hook_requires_a_card_trailer_naming_a_real_card, hook_is_silent_outside_a_board). manual.md documents tt hook.

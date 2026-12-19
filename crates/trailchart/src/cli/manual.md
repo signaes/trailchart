@@ -129,9 +129,13 @@ Defaults and traps:
 - `show --events 0` prints the card with no history.
 
 Other verbs: `add <id> [--title] [--body]` creates a card with an id you choose;
-`init` creates the local database; `project new <slug> [--title]` needs an
+`init` creates `trailchart/<project>/` in the working directory — or the local
+database when one was asked for — and inside a git work tree installs the
+commit-msg hook unless `--no-hooks`; `project new <slug> [--title]` needs an
 unbound token (a project-bound one is refused, exit 7) while `project ls` is open
-to every token; `doctor` prints the resolved target and card counts.
+to every token; `hook commit-msg <file>` checks a commit message for a `Card:`
+trailer; `hooks install|status|uninstall` manage `.githooks/commit-msg`;
+`doctor` prints the resolved target, the hook state and card counts.
 The repo verbs (`check`, `export`, `new`, `import`, `pull`, `push`) are in
 `files`; the token verbs are in `tokens`.
 
@@ -380,6 +384,36 @@ pretending, and the refusal names the mode.
   `tt check` to validate them. `pull` and `push` are no-ops that say so, so a
   script that ends every edit with `tt push` keeps working and never claims to
   have sent anything.
+
+### The commit hook and the `Card:` trailer
+
+A commit names the card it serves in its trailer block — the last paragraph of
+the message, `Key: value` lines that git itself can read
+(`git log --format='%(trailers:key=Card)'`):
+
+```text
+fix(board): claim keeps the dependency
+
+Card: demo-0007
+```
+
+`tt hooks install` writes `.githooks/commit-msg` — a shim that execs
+`tt hook commit-msg "$1"` — and points `core.hooksPath` at `.githooks`. `tt init`
+does the same inside a git work tree unless `--no-hooks` is given. A
+`core.hooksPath` another manager already owns (husky, lefthook, the pre-commit
+framework) is a conflict: it is named and left alone, never overwritten.
+`tt hooks status` prints one of `installed (.githooks/commit-msg)`,
+`not installed`, `conflict: <where>`, `not a git repository`;
+`tt hooks uninstall` removes only what tt installed.
+
+`tt hook commit-msg <file>` refuses (exit 4, every problem reported at once) a
+message with no `Card:` trailer, a `Card:` naming a card file that does not
+exist under `trailchart/<project>/cards/`, or `Card: none` without a
+`Why-not: <one line>`. `Card:` may repeat, one per card the commit serves.
+Outside a `trailchart/` tree the hook exits 0 so a commit elsewhere is never
+blocked. The shim looks for `tt` on PATH and then in `~/.local/bin`, and passes
+the commit through with a warning when neither resolves — a GUI editor's thin
+PATH must not stop every commit on the machine.
 
 ## tokens
 

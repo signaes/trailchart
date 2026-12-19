@@ -12,6 +12,8 @@ mod context;
 mod error;
 mod file_scope;
 mod files;
+mod hook;
+mod hooks;
 mod man;
 mod projects;
 mod push;
@@ -22,6 +24,7 @@ mod reviews;
 mod source;
 mod take;
 mod tokens;
+mod trailer;
 mod util;
 
 use std::process::ExitCode;
@@ -97,8 +100,25 @@ fn execute(cli: Cli) -> Result<(), CliError> {
     // it is answered before a backend is opened: `Files::open` refuses a working
     // directory with no board and a project filter that names nothing, which are
     // exactly the two conditions `init` exists to fix.
-    if matches!(cli.cmd, Cmd::Init) && cli.db.is_none() && cli.server.is_none() {
-        return projects::init_file(cli.project.as_deref(), cli.json);
+    // The hook verbs answer before a backend too: `tt hook commit-msg` runs
+    // inside git, where there may be no board at all, and `tt hooks` manages a
+    // repository file rather than a board read. Neither needs one to open.
+    match &cli.cmd {
+        Cmd::Hook { cmd } => {
+            hook::run(cmd)?;
+            return Ok(());
+        }
+        Cmd::Hooks { cmd } => {
+            hooks::run(cmd, cli.json)?;
+            return Ok(());
+        }
+        _ => {}
+    }
+    if let Cmd::Init { no_hooks } = cli.cmd
+        && cli.db.is_none()
+        && cli.server.is_none()
+    {
+        return projects::init_file(cli.project.as_deref(), cli.json, no_hooks);
     }
     let json = cli.json;
     let db = cli.db.clone().unwrap_or_else(util::default_db_path);
@@ -127,7 +147,10 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         Cmd::Man { .. } => {}
 
         // File mode returned before any backend was opened; here a database was asked for.
-        Cmd::Init => projects::init_db(&cx)?,
+        Cmd::Init { .. } => projects::init_db(&cx)?,
+
+        // Answered before a backend existed; unreachable here by construction.
+        Cmd::Hook { .. } | Cmd::Hooks { .. } => {}
 
         Cmd::Project { cmd } => projects::run(&mut cx, cmd)?,
         Cmd::Check { dir } => check::run(&cx, dir.as_deref())?,

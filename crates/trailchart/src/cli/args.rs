@@ -83,8 +83,13 @@ pub enum ProjectCmd {
 /// The verbs.
 #[derive(Debug, Subcommand)]
 pub enum Cmd {
-    /// Create the database and schema.
-    Init,
+    /// Create the board: `trailchart/<project>/` here, or the database when one
+    /// was asked for. In a git work tree it also installs the commit-msg hook.
+    Init {
+        /// Do not install the commit-msg hook.
+        #[arg(long)]
+        no_hooks: bool,
+    },
 
     /// Manage projects: the partitions of the board.
     Project {
@@ -434,8 +439,44 @@ pub enum Cmd {
         cmd: TokenCmd,
     },
 
+    /// Check a commit message for a `Card:` trailer; the commit-msg hook runs
+    /// this, and it needs no board to be open.
+    Hook {
+        /// What to do.
+        #[command(subcommand)]
+        cmd: HookCmd,
+    },
+
+    /// Manage the repository's commit-msg hook: the shim that runs `tt hook`.
+    Hooks {
+        /// What to do.
+        #[command(subcommand)]
+        cmd: HooksCmd,
+    },
+
     /// Show how the CLI resolved its configuration.
     Doctor,
+}
+
+/// Hook entry points, called by the shim `tt hooks install` writes.
+#[derive(Debug, Subcommand)]
+pub enum HookCmd {
+    /// Validate one commit message file against the board.
+    CommitMsg {
+        /// Path to the message file git handed the hook.
+        file: PathBuf,
+    },
+}
+
+/// Installing and inspecting the repository's commit-msg hook.
+#[derive(Debug, Subcommand)]
+pub enum HooksCmd {
+    /// Write `.githooks/commit-msg` and point `core.hooksPath` at it.
+    Install,
+    /// Print whether the hook is installed, conflicted, or absent.
+    Status,
+    /// Remove the hook, when it is tt's.
+    Uninstall,
 }
 
 /// Token administration.
