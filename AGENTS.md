@@ -292,8 +292,9 @@ absence from a forgotten one. `tt hooks install` writes the tracked shim
 `.githooks/commit-msg` and points `core.hooksPath` at it, and `tt init` does
 that in a git work tree unless `--no-hooks` is given; `tt hook commit-msg
 <file>` is what the shim runs, and what refuses a message that names a card
-file that does not exist. `scripts/why.sh <path>[:line]` reads the chain back:
-blame, commit, trailer, card body.
+file that does not exist. `tt why <path>[:line]` and `tt explain <rev>` read
+the chain back - blame or rev, commit, trailer, card body - and
+`scripts/why.sh` is the same query as a standalone script.
 
 The card body is the durable record of why, in sections a reader can find:
 `## Decisions` (numbered; the evidence, and the rejected alternative with the

@@ -454,6 +454,20 @@ pub enum Cmd {
         cmd: HooksCmd,
     },
 
+    /// Explain the commit behind a line: blame, Card trailer, card record.
+    Why {
+        /// `<path>` or `<path>:<line>`.
+        #[arg(value_name = "PATH[:LINE]")]
+        target: String,
+    },
+
+    /// Print the card a commit names, with its Decisions and Done evidence.
+    Explain {
+        /// Commit, branch, tag, or any rev git understands.
+        #[arg(value_name = "REV")]
+        rev: String,
+    },
+
     /// Show how the CLI resolved its configuration.
     Doctor,
 }

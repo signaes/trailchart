@@ -135,7 +135,10 @@ commit-msg hook unless `--no-hooks`; `project new <slug> [--title]` needs an
 unbound token (a project-bound one is refused, exit 7) while `project ls` is open
 to every token; `hook commit-msg <file>` checks a commit message for a `Card:`
 trailer; `hooks install|status|uninstall` manage `.githooks/commit-msg`;
-`doctor` prints the resolved target, the hook state and card counts.
+`why <path>[:line]` and `explain <rev>` read the chain back - blame or rev, the
+`Card:` trailer, then the card file with its `## Decisions` and
+`## Done evidence` sections; `doctor` prints the resolved target, the hook
+state and card counts.
 The repo verbs (`check`, `export`, `new`, `import`, `pull`, `push`) are in
 `files`; the token verbs are in `tokens`.
 

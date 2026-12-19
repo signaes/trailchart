@@ -26,6 +26,7 @@ mod take;
 mod tokens;
 mod trailer;
 mod util;
+mod why;
 
 use std::process::ExitCode;
 
@@ -112,6 +113,15 @@ fn execute(cli: Cli) -> Result<(), CliError> {
             hooks::run(cmd, cli.json)?;
             return Ok(());
         }
+        // `why` and `explain` read git and the card files, never a backend.
+        Cmd::Why { target } => {
+            why::why(target)?;
+            return Ok(());
+        }
+        Cmd::Explain { rev } => {
+            why::explain(rev)?;
+            return Ok(());
+        }
         _ => {}
     }
     if let Cmd::Init { no_hooks } = cli.cmd
@@ -150,7 +160,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         Cmd::Init { .. } => projects::init_db(&cx)?,
 
         // Answered before a backend existed; unreachable here by construction.
-        Cmd::Hook { .. } | Cmd::Hooks { .. } => {}
+        Cmd::Hook { .. } | Cmd::Hooks { .. } | Cmd::Why { .. } | Cmd::Explain { .. } => {}
 
         Cmd::Project { cmd } => projects::run(&mut cx, cmd)?,
         Cmd::Check { dir } => check::run(&cx, dir.as_deref())?,
