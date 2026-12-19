@@ -70,6 +70,24 @@ The file carries **intent**; the board carries **what is true** (owner, lease,
 attempts, acceptance). A lease, a token or the event log never enters git — git
 has neither a clock nor an identity to enforce them.
 
+## Link the commit to its card
+
+Every commit names the card it serves in the message's last paragraph — the
+trailer block git itself reads:
+
+```text
+fix(board): claim keeps the dependency
+
+Card: demo-0007
+```
+
+`Card:` may repeat; a commit that serves no card writes `Card: none` with a
+`Why-not: <one line>`. `tt hooks install` (or `tt init` in a git work tree)
+writes `.githooks/commit-msg`, which runs `tt hook commit-msg` and refuses a
+message that names a card file which does not exist. `tt why <path>[:line]` and
+`tt explain <rev>` read the chain back and print the card's `## Decisions` and
+`## Done evidence` sections.
+
 ## The full contract
 
 `tt man` prints the complete agent manual from the binary, offline and without a

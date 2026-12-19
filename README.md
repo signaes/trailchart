@@ -59,6 +59,7 @@ prints the whole contract from the binary, offline and with no database, and
 | S3.6 | File mode: `--source files` reads and writes the cards themselves (phase 1, opt-in) | **done** |
 | S3.7 | File mode is the default source; the verbs that lose meaning refuse or no-op | **done** |
 | S3.8 | One crate, one module per layer: five crates collapsed, the boundary check greps modules | **done** |
+| S3.9 | `Card:` commit trailers, the commit-msg hook, `tt why` / `tt explain` | **done** |
 | S4 | Human UI: login, board columns, comments | next |
 
 ## Why four states and not five
@@ -317,6 +318,43 @@ nothing, and `tt force-release <id> --reason <why>` clears one by name. `renew`,
 and `import` refuse because there is no second side, while `pull` and `push` are
 no-ops that say so.
 
+### The Card trailer and the commit hook
+
+A commit names the card it serves in its trailer block — the last paragraph of
+the message — so the link is machine-readable and survives a rebase:
+
+```text
+fix(board): claim keeps the dependency
+
+Card: demo-0007
+```
+
+`Card:` may repeat, one per card the commit serves. A commit that serves no card
+writes `Card: none` with a `Why-not: <one line>`, so a missing link is a
+decision rather than an omission.
+
+```sh
+tt hooks install              # writes .githooks/commit-msg and sets core.hooksPath;
+                              # `tt init` does it in a git work tree unless --no-hooks
+tt hooks status               # installed | not installed | conflict: <where>
+tt doctor                     # the same state beside the resolved target
+tt why src/lib.rs:42          # blame the line, read the Card trailer, print the card
+tt explain v0.4.0             # the same query starting from a commit
+```
+
+`tt hook commit-msg <file>` runs in the hook: outside a `trailchart/` tree it
+exits 0, and inside one it refuses (exit 4, every problem at once) a message
+with no `Card:` trailer, one naming a card file that does not exist, or
+`Card: none` without a `Why-not:`. A `core.hooksPath` another manager owns
+(husky, lefthook, the pre-commit framework) is named and left alone, never
+overwritten. The shim looks for `tt` on PATH and then in `~/.local/bin`, and
+passes the commit through with a warning when neither resolves.
+
+`tt why` and `tt explain` print the card's id, state, title, and its
+`## Decisions` and `## Done evidence` sections verbatim — the durable "why"
+record, kept in the card body next to the code. In file mode `tt done --reason`
+writes the close evidence into that section itself.
+
 ## Layers
 
 One crate, `trailchart`, with one module per layer.
@@ -378,6 +416,8 @@ take/claim, renew, release, block, done, show.
 - Exit 2 means the card moved under you: re-read with `tt show <id>` and retry
   from what you just read. 0 ok, 1 usage, 2 conflict, 3 no such card, 4 illegal
   transition (do not retry), 5 transport or database, 6 bad token, 7 forbidden.
+- Link the commit to its card: `Card: <id>` in the message's last paragraph
+  (repeatable), or `Card: none` with `Why-not: <one line>`.
 - `tt man` prints the full contract from the binary. This is the short form.
 ```
 
